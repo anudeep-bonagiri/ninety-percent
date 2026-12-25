@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import Scene from "./Scene.jsx";
 import { testSet, ratedNear, summarize, calibration, lasted, yearsFunded, verdictOf, closestTo } from "./stats.js";
 
 // One cell of the score table. No interval is drawn when there are too few countries to make one.
@@ -82,29 +83,6 @@ function Dots({ bins }) {
   );
 }
 
-// Reel, the adding machine. It looks at the tape, pulls its lever when the tape is pulled,
-// and its mouth follows the verdict: flat for "cannot tell", open for "too hopeful" or "too gloomy".
-function Reel({ pulling, verdict }) {
-  const open = verdict === "too hopeful" || verdict === "too gloomy";
-  return (
-    <svg viewBox="30 86 210 136" className={"reel" + (pulling ? " pulling" : "")} aria-hidden="true">
-      <rect x="60" y="204" width="30" height="14" rx="4" fill="#6B625A" />
-      <rect x="150" y="204" width="30" height="14" rx="4" fill="#6B625A" />
-      <rect x="40" y="96" width="160" height="112" rx="18" fill="#2A2420" />
-      <g>
-        <circle cx="92" cy="136" r="14" fill="#FBF7EE" /><circle cx="148" cy="136" r="14" fill="#FBF7EE" />
-        <circle cx="98" cy="137" r="6" fill="#2A2420" /><circle cx="154" cy="137" r="6" fill="#2A2420" />
-      </g>
-      {open ? <ellipse cx="120" cy="167" rx="11" ry="8" fill="#F2EADB" /> : <rect x="100" y="162" width="40" height="10" rx="5" fill="#F2EADB" />}
-      <rect x="64" y="184" width="32" height="10" rx="3" fill="#6B625A" /><rect x="104" y="184" width="32" height="10" rx="3" fill="#6B625A" /><rect x="144" y="184" width="32" height="10" rx="3" fill="#6B625A" />
-      <g className="limb">
-        <line x1="200" y1="152" x2="222" y2="114" stroke="#2A2420" strokeWidth="8" strokeLinecap="round" />
-        <circle cx="222" cy="110" r="10" fill="#2A2420" />
-      </g>
-    </svg>
-  );
-}
-
 const VERDICT = {
   "cannot tell": (avg) => `Cannot tell: the range includes ${avg}%.`,
   "too hopeful": (avg) => `Too hopeful: the range is under ${avg}%.`,
@@ -114,49 +92,59 @@ const VERDICT = {
 export default function App() {
   const meta = useJson("/data/meta.json");
   const report = useJson("/data/report.json");
-  const [w, setW] = useState(4);
+  // Until the slider is touched, spending sits where the standard method reads closest to 90%.
+  const [chosen, setChosen] = useState(null);
   const [mix, setMix] = useState(0.6);
   const [horizon, setHorizon] = useState(30);
   const [country, setCountry] = useState("USA");
-  const [pull, setPull] = useState({ n: 0, live: false });
+  const scene = useRef(null);
   const mixKey = Math.round(mix * 100);
   const plan = useJson(`/data/plan_${mixKey}_${horizon}.json`);
 
   const m = meta.data;
   const rows = plan.data?.rows;
-  const wi = m ? m.wgrid.indexOf(w) : -1;
 
   // Every count on the page uses the same test set: finished retirements that all methods scored.
   const set = useMemo(() => (m && rows ? testSet(rows, m.methods) : null), [m, rows]);
   const today = useMemo(() => (m && rows ? rows.find((r) => r.c === country && r.s === m.last_year + 1) : null), [m, rows, country]);
+  const w = chosen ?? (m ? (today?.f.mc ? m.wgrid[closestTo(today.f.mc, 90)] : 4) : 4);
+  const wi = m ? m.wgrid.indexOf(w) : -1;
 
-  const view = useMemo(() => {
+  // The tape: what the standard method said today, and every past retirement it rated near that.
+  const std = useMemo(() => {
     if (!set || wi < 0) return null;
-    const cards = METHODS.map((d) => {
-      const p = today?.f[d.id]?.[wi];
-      const near = p === undefined ? [] : ratedNear(set, d.id, wi, p, BAND);
-      return { ...d, p, bins: calibration(set, d.id, wi, w, horizon), near, sum: summarize(near, w, horizon, (r) => r.f[d.id][wi]) };
-    });
-    return { cards, base: today?.f.base?.[wi] };
+    const p = today?.f.mc?.[wi];
+    const near = p === undefined ? [] : ratedNear(set, "mc", wi, p, BAND).sort((a, b) => a.s - b.s || a.c.localeCompare(b.c));
+    return { p, near, sum: summarize(near, w, horizon, (r) => r.f.mc[wi]) };
   }, [set, today, wi, w, horizon]);
+  const marks = useMemo(() => (std && m ? std.near.map((r) => {
+    const ok = lasted(r.a, w);
+    const short = horizon - yearsFunded(r.a, w);
+    return { id: r.c + r.s, ok, title: `${m.countries[r.c].name}, started ${r.s}. Rated ${r.f.mc[wi]}%. ${ok ? "The money lasted." : `Ran out ${short} year${short === 1 ? "" : "s"} early.`}` };
+  }) : []), [std, m, w, wi, horizon]);
 
-  useEffect(() => {
-    if (!pull.live) return undefined;
-    const t = setTimeout(() => setPull((p) => ({ ...p, live: false })), 1400);
-    return () => clearTimeout(t);
-  }, [pull]);
+  // The four report cards are heavier to count, so they follow the slider a moment later.
+  const lateW = useDeferredValue(w);
+  const lateWi = m ? m.wgrid.indexOf(lateW) : -1;
+  const view = useMemo(() => {
+    if (!set || lateWi < 0) return null;
+    const cards = METHODS.map((d) => {
+      const p = today?.f[d.id]?.[lateWi];
+      const near = p === undefined ? [] : ratedNear(set, d.id, lateWi, p, BAND);
+      return { ...d, p, bins: calibration(set, d.id, lateWi, lateW, horizon), near, sum: summarize(near, lateW, horizon, (r) => r.f[d.id][lateWi]) };
+    });
+    return { cards, base: today?.f.base?.[lateWi] };
+  }, [set, today, lateWi, lateW, horizon]);
 
   if (meta.error || plan.error) {
-    return <main><h1>Ninety Percent</h1><p className="warn">The results files are missing. Run <code>make build</code> in the repo, then reload.</p></main>;
+    return <main><div className="plainmsg"><h1>Ninety Percent</h1><p className="warn">The results files are missing. Run <code>make build</code> in the repo, then reload.</p></div></main>;
   }
-  if (!m) return <main><h1>Ninety Percent</h1><p>Loading the results…</p></main>;
+  if (!m) return <main><div className="plainmsg"><h1>Ninety Percent</h1><p>Loading the results…</p></div></main>;
 
   const nCountries = Object.keys(m.countries).length;
   const rep = report.data?.[`${mixKey}_${horizon}`];
   const now = m.countries[country].now;
-  const std = view?.cards[0];
   const sum = std?.sum;
-  const squares = std ? [...std.near].sort((a, b) => a.s - b.s || a.c.localeCompare(b.c)) : [];
   // The verdict uses the numbers as printed, so the line a reader sees is the line that was compared.
   const shown = sum?.n ? {
     happened: Math.round(sum.rate * 100),
@@ -166,81 +154,75 @@ export default function App() {
   } : null;
   const verdict = shown ? verdictOf(shown.lo, shown.hi, parseFloat(shown.avg)) : null;
   const pullTape = () => {
-    if (today?.f.mc) setW(m.wgrid[closestTo(today.f.mc, 90)]);
-    setPull((p) => ({ n: p.n + 1, live: true }));
+    if (today?.f.mc) setChosen(m.wgrid[closestTo(today.f.mc, 90)]);
+    scene.current?.pull();
   };
-  const size = squares.length > 900 ? " tiny" : squares.length > 350 ? " small" : "";
+  const said = std?.p;
 
   return (
     <main>
       <section className="hero" data-testid="answer" data-plan={`${mixKey}_${horizon}`} data-country={country}>
-        <h1>{std?.p === undefined ? "How often a rating really held" : `How often a ${std.p}% retirement really lasted`}</h1>
-        <p className="plan">{mixKey}/{100 - mixKey} stocks and bonds, {horizon} years, {m.countries[country].name}</p>
-        {!view ? <p className="said">Loading this plan…</p> : std.p === undefined ? <p className="said">No forecast for this plan in this country.</p> : (
-          <p className="said" aria-live="polite">
-            It said <b data-testid="said">{`${std.p}%.`}</b>{" "}
-            {shown ? <>It happened <b data-testid="happened">{`${shown.happened}%.`}</b></> : "Nothing to check it against."}
-          </p>
-        )}
-        <div className="desk">
-          <div className="machine">
-            <Reel pulling={pull.live} verdict={verdict} />
-            <button className="main" data-testid="main-button" onClick={pullTape} disabled={!today?.f.mc}>Pull the tape</button>
-          </div>
-          <div className="tape">
-            <div key={pull.n} className={"squares" + size + (pull.live ? " printing" : "")}>
-              {squares.map((r, i) => {
-                const ok = lasted(r.a, w);
-                const short = horizon - yearsFunded(r.a, w);
-                return <span key={r.c + r.s} data-testid="square" data-ok={ok ? "1" : "0"} className={ok ? "sq ok" : "sq bad"} style={pull.live ? { animationDelay: `${Math.min(i * 5, 900)}ms` } : undefined}
-                  title={`${m.countries[r.c].name}, started ${r.s}. Rated ${r.f.mc[wi]}%. ${ok ? "The money lasted." : `Ran out ${short} year${short === 1 ? "" : "s"} early.`}`} />;
-              })}
-            </div>
-            <p className="legend"><span className="key ok" />lasted <span className="key bad" />ran out</p>
-          </div>
+        <div className="top">
+          <h1>{said === undefined ? "How often a rating really held" : `How often a ${said}% retirement really lasted`}</h1>
+          {!std ? <p className="lede">Loading this plan…</p> : said === undefined ? <p className="lede">No forecast for this plan in this country.</p> : shown ? (
+            <p className="lede" aria-live="polite">
+              {`Of ${sum.n} past retirement${sum.n === 1 ? "" : "s"} rated near ${said}%, `}<b data-testid="happened">{`${shown.happened}%`}</b>{" lasted. "}
+              {shown.lo !== null && <>Could be <span data-testid="interval">{`${shown.lo}% to ${shown.hi}%.`}</span></>}
+            </p>
+          ) : <p className="lede">Nothing to check it against.</p>}
         </div>
-        <label className="slider">
-          <span>Spend <b>{`${w.toFixed(2)}%`}</b> a year</span>
-          <input data-testid="spend" type="range" min={m.wgrid[0]} max={m.wgrid[m.wgrid.length - 1]} step={0.25} value={w} onChange={(e) => setW(parseFloat(e.target.value))} />
-        </label>
-        {view && std.p !== undefined && (shown ? (
-          <>
-            <p className="line">
-              {`${sum.n} past retirement${sum.n === 1 ? "" : "s"}, rated `}<span data-testid="rated-avg">{`${shown.avg}%`}</span>{" on average. "}
-              {shown.lo !== null && <>Could be <span data-testid="interval">{`${shown.lo}% to ${shown.hi}%.`}</span>{" "}</>}
-              <span data-testid="periods-calendar">{`${sum.calendar} separate calendar period${sum.calendar === 1 ? "" : "s"},`}</span>{" "}
-              <span data-testid="periods-country">{`${sum.within} counted within each country.`}</span>
-            </p>
+        <Scene ref={scene} marks={marks} said={std && said !== undefined ? said : null} verdict={verdict} />
+        <div className="desk">
+          <label className="slider">
+            <span>Spend <b>{`${w.toFixed(2)}%`}</b> a year</span>
+            <input data-testid="spend" type="range" min={m.wgrid[0]} max={m.wgrid[m.wgrid.length - 1]} step={0.25} value={w} onChange={(e) => setChosen(parseFloat(e.target.value))} />
+          </label>
+          <button className="main" data-testid="main-button" onClick={pullTape} disabled={!today?.f.mc}>Pull the tape</button>
+          {std && said !== undefined && (
             <p className="verdict" data-testid="verdict">
-              {verdict === "too few to say" ? `Too few to say: these come from ${sum.countries} ${sum.countries === 1 ? "country" : "countries"}.` : VERDICT[verdict](shown.avg)}
+              {!shown ? `No past retirement was rated within ${BAND} points of ${said}%.`
+                : verdict === "too few to say" ? `Too few to say: these come from ${sum.countries} ${sum.countries === 1 ? "country" : "countries"}.` : VERDICT[verdict](shown.avg)}
             </p>
-          </>
-        ) : (
-          <p className="verdict" data-testid="verdict">{`No past retirement was rated within ${BAND} points of ${std.p}%.`}</p>
-        ))}
+          )}
+          <a className="planlink" href="#plan">{mixKey}/{100 - mixKey} stocks and bonds, {horizon} years, {m.countries[country].name}</a>
+        </div>
       </section>
+
+      {std && said !== undefined && shown && (
+        <p className="count">
+          {"These were rated "}<span data-testid="rated-avg">{`${shown.avg}%`}</span>{" on average. They cover "}
+          <span data-testid="periods-calendar">{`${sum.calendar} separate calendar period${sum.calendar === 1 ? "" : "s"},`}</span>{" "}
+          <span data-testid="periods-country">{`${sum.within} counted within each country.`}</span>
+        </p>
+      )}
 
       <section className="explain">
         <h2>What the tape shows</h2>
         <p>
           The standard method draws each simulated year at random from one bell curve fitted to past returns.
-          {" "}A common method in retirement calculators: a study of planning forecasts calls it "the most commonly used approach to forecasting in financial planning" (<a data-testid="method-source" href={METHOD_SOURCE}>Kitces.com, Tharp and Fitzpatrick</a>).
-          {std?.p !== undefined && <> Today it gives this example plan {std.p}%, using only {m.countries[country].name}'s records up to {m.last_year}.</>}
-          {" "}Each mark on the tape is one real retirement with the same plan that the same method, using only data from before its start year, rated within {BAND} points of that. A dark mark means the money lasted. A blue mark means it ran out.
-          {sum?.n > 0 && sum.yearsShort !== null && <> <span data-testid="years-short">The ones that ran out did so {sum.yearsShort.toFixed(1)} years early on average.</span></>}
-        </p>
-        <p>
-          "It happened" is the share of the marks where the money lasted. "Could be" is a 95% range. It is made by drawing whole countries again, then whole eras of {horizon} years, and keeping the wider of the two, because years inside one country and one era move together.
-          The verdict compares that range with the average rating of the marks, not with today's rating. With fewer than 3 countries the page says "too few to say" and gives no range.
+          {" "}A common method in retirement calculators: a study of planning forecasts calls it "the most commonly used approach to forecasting in financial planning" (<a data-testid="method-source" href={METHOD_SOURCE} target="_blank" rel="noopener noreferrer">Kitces.com, Tharp and Fitzpatrick</a>).
         </p>
         <p className="cannot">
           Start with what nobody can know. A {horizon} year retirement takes {horizon} years to check, so {m.last_year - 1870} years of records hold only a few separate calendar periods.
           Counted within each country there seem to be more, but countries share the same years, the same wars and the same crashes.
           This page teaches what the percentage means. It is not advice and it cannot say whether any plan will work.
         </p>
+        <details>
+          <summary>How to read each mark and the range</summary>
+          <p>
+            {said !== undefined && <>Today the standard method gives this example plan {said}%, using only {m.countries[country].name}'s records up to {m.last_year}. </>}
+            Each mark on the tape is one real retirement with the same plan that the same method, using only data from before its start year, rated within {BAND} points of that. A dark mark means the money lasted. A blue mark means it ran out.
+            {sum?.n > 0 && sum.yearsShort !== null && <> <span data-testid="years-short">The ones that ran out did so {sum.yearsShort.toFixed(1)} years early on average.</span></>}
+            {" "}Tap a mark to read its country and start year.
+          </p>
+          <p>
+            The share that lasted is counted over every mark. "Could be" is a 95% range. It is made by drawing whole countries again, then whole eras of {horizon} years, and keeping the wider of the two, because years inside one country and one era move together.
+            The verdict compares that range with the average rating of the marks, not with today's rating. With fewer than 3 countries the page says "too few to say" and gives no range.
+          </p>
+        </details>
       </section>
 
-      <section className="controls">
+      <section className="controls" id="plan">
         <div className="pick">
           <span>Stocks / bonds</span>
           {m.mixes.map((x) => (
@@ -266,7 +248,7 @@ export default function App() {
           <section>
             <h2>The same plan, four ways</h2>
             <p className="note">
-              Each number is for the example plan starting in {m.last_year + 1}, at {w.toFixed(2)}% spending. Each method is checked on the same past retirements as the tape.
+              Each number is for the example plan starting in {m.last_year + 1}, at {lateW.toFixed(2)}% spending. Each method is checked on the same past retirements as the tape.
               {view.base !== undefined && <> For reference, {view.base}% of all finished {horizon} year retirements on record, in every country, paid for this plan.</>}
             </p>
             {gapLine(view.cards[2].p, view.cards[0].p) && <p className="note" data-testid="gap-line">{gapLine(view.cards[2].p, view.cards[0].p)}</p>}
@@ -276,7 +258,6 @@ export default function App() {
                   <h3>{c.name}</h3>
                   <div className="odds">{c.p === undefined ? "no forecast" : c.p + "%"}</div>
                   <p className="how">{c.how}</p>
-                  <p className="used">{usedLine(c.id, now, mix, horizon)}</p>
                   {c.p !== undefined && (
                     <p className="past">
                       {c.sum.n === 0 ? `It never rated a past retirement within ${BAND} points of ${c.p}%.`
@@ -284,7 +265,11 @@ export default function App() {
                     </p>
                   )}
                   <Dots bins={c.bins} />
-                  <p className="used">Report card for this plan across every spending level it was rated at. Dots on the line would be perfect. Bars are 95% ranges. A dot from fewer than 3 countries has no bar.</p>
+                  <details>
+                    <summary>What it used</summary>
+                    <p className="used">{usedLine(c.id, now, mix, horizon)}</p>
+                    <p className="used">Report card for this plan across every spending level it was rated at. Dots on the line would be perfect. Bars are 95% ranges. A dot from fewer than 3 countries has no bar.</p>
+                  </details>
                 </article>
               ))}
             </div>
@@ -309,10 +294,13 @@ export default function App() {
                     ))}
                   </tbody>
                 </table></div>
-                <p className="used">
+                <details>
+                  <summary>How the scores are counted</summary>
+                  <p className="used">
                   Test set: {rep.n} retirements starting {rep.first_start} to {rep.last_start} in {rep.countries} countries that every method could score. They cover {rep.calendar_periods} separate calendar periods ({rep.non_overlapping} when counted within each country, but countries share the same years). The plan was paid for in {pc(rep.happened[wi])} of them.
                   The base rate is the share of all earlier finished retirements that paid for the plan. The corrected method passes the standard rating through a map from what it said to what happened, fitted only on other countries and on retirements that had already ended. Brackets are 95% intervals on the score difference, resampling whole countries and then whole eras, with the wider one shown. "Cannot tell" means the interval includes zero.
-                </p>
+                  </p>
+                </details>
               </>
             )}
           </section>
@@ -330,7 +318,7 @@ export default function App() {
           <li>Before relying on any calculator: check which return assumptions it uses, and ask how its percentages have held up in the past.</li>
         </ul>
         <p className="used">
-          Data: Jordà-Schularick-Taylor Macrohistory Database, Release 6, <a href="https://www.macrohistory.net/database/">macrohistory.net/database</a>, CC BY-NC-SA 4.0. Jordà, Schularick and Taylor (2017). Jordà, Knoll, Kuvshinov, Schularick and Taylor (2019), "The Rate of Return on Everything, 1870-2015". The results files on this site are derived from it and carry the same license.
+          Data: Jordà-Schularick-Taylor Macrohistory Database, Release 6, <a href="https://www.macrohistory.net/database/" target="_blank" rel="noopener noreferrer">macrohistory.net/database</a>, CC BY-NC-SA 4.0. Jordà, Schularick and Taylor (2017). Jordà, Knoll, Kuvshinov, Schularick and Taylor (2019), "The Rate of Return on Everything, 1870-2015". The results files on this site are derived from it and carry the same license.
         </p>
       </section>
     </main>
