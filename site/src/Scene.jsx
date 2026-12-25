@@ -4,7 +4,7 @@ import React, { forwardRef, memo, useCallback, useEffect, useImperativeHandle, u
 // Pulling the paper to the right prints one column of marks at a time where it leaves the machine.
 // Every mark is one real past retirement from the results file: nothing here is drawn for show.
 
-const PAD = 8; // paper margin above and below the marks, px
+const PAD = 6; // paper margin above and below the marks, px
 const MIN_PITCH = 6;
 const HEAD = 8; // the print head sits this far inside the tape window, px
 const FRICTION_MS = 320; // how long a flick keeps the paper moving
@@ -34,8 +34,10 @@ const Column = memo(function Column({ marks, first, on }) {
 
 // Reel, the adding machine. Its lever cranks with the paper, its eyes follow the tape out,
 // it looks down at the print head when a blue mark comes out, and its mouth follows the verdict.
+// The face changes only when the whole tape is out: round mouth for a clear miss, a wavy one when nobody can tell.
 function Machine({ said, verdict, refs }) {
   const open = verdict === "too hopeful" || verdict === "too gloomy";
+  const unsure = verdict === "cannot tell" || verdict === "too few to say";
   return (
     <div className="machine" ref={refs.machine}>
       <svg viewBox="0 0 200 240" aria-hidden="true">
@@ -46,32 +48,37 @@ function Machine({ said, verdict, refs }) {
         </g>
         <rect x="28" y="222" width="36" height="14" rx="4" fill="#6B625A" />
         <rect x="126" y="222" width="36" height="14" rx="4" fill="#6B625A" />
+        <rect className="shell" x="8" y="52" width="172" height="176" rx="20" fill="#2A2420" />
+        <circle cx="68" cy="149" r="13" fill="#FBF7EE" /><circle cx="122" cy="149" r="13" fill="#FBF7EE" />
+        <g ref={refs.pupils} className="pupils">
+          <circle cx="71" cy="148" r="6" fill="#2A2420" /><circle cx="125" cy="148" r="6" fill="#2A2420" />
+        </g>
+        <g className="mouth">
+          {open ? <ellipse cx="95" cy="177" rx="10" ry="7" fill="#F2EADB" />
+            : unsure ? <path d="M73 178q5.5-9 11 0t11 0 11 0 11 0" fill="none" stroke="#F2EADB" strokeWidth="6" strokeLinecap="round" />
+            : <rect x="75" y="172" width="40" height="9" rx="4.5" fill="#F2EADB" />}
+        </g>
+        <ellipse className="oh" cx="95" cy="177" rx="7" ry="7" fill="#F2EADB" />
+        {[24, 60, 96, 132].map((x) => <rect key={x} x={x} y="196" width="30" height="8" rx="3" fill="#6B625A" />)}
+        {[24, 60, 96, 132].map((x) => <rect key={x} x={x} y="209" width="30" height="8" rx="3" fill="#6B625A" />)}
+      </svg>
+      <div className="slot" />
+      {/* The lever is drawn over the slot, so the arm shows at any tape height. */}
+      <svg className="over" viewBox="0 0 200 240" aria-hidden="true">
         <g ref={refs.limb} className="limb">
           <line className="arm" x1="172" y1="92" x2="194" y2="52" strokeWidth="8" strokeLinecap="round" />
           <circle className="knob" cx="194" cy="48" r="10" />
         </g>
-        <rect className="shell" x="8" y="52" width="172" height="176" rx="20" fill="#2A2420" />
-        <rect x="24" y="68" width="140" height="44" rx="6" fill="#FBF7EE" />
-        <circle cx="68" cy="142" r="14" fill="#FBF7EE" /><circle cx="122" cy="142" r="14" fill="#FBF7EE" />
-        <g ref={refs.pupils} className="pupils">
-          <circle cx="71" cy="141" r="6" fill="#2A2420" /><circle cx="125" cy="141" r="6" fill="#2A2420" />
-        </g>
-        <g className="mouth">
-          {open ? <ellipse cx="95" cy="171" rx="10" ry="7" fill="#F2EADB" /> : <rect x="75" y="166" width="40" height="9" rx="4.5" fill="#F2EADB" />}
-        </g>
-        <ellipse className="oh" cx="95" cy="171" rx="7" ry="7" fill="#F2EADB" />
-        {[24, 60, 96, 132].map((x) => <rect key={x} x={x} y="192" width="30" height="9" rx="3" fill="#6B625A" />)}
-        {[24, 60, 96, 132].map((x) => <rect key={x} x={x} y="207" width="30" height="9" rx="3" fill="#6B625A" />)}
-        <rect x="172" y="100" width="18" height="118" rx="5" fill="#6B625A" />
       </svg>
       <div className="display" aria-live="polite">
+        <span className="whose">calculator's odds</span>
         {said === null ? <span className="wait">…</span> : <b data-testid="said">{`${said}%`}</b>}
       </div>
     </div>
   );
 }
 
-const Scene = forwardRef(function Scene({ marks, said, verdict }, ref) {
+const Scene = forwardRef(function Scene({ marks, said, verdict, happened, onDone }, ref) {
   const win = useRef(null);
   const strip = useRef(null);
   const feed = useRef(null);
@@ -80,7 +87,7 @@ const Scene = forwardRef(function Scene({ marks, said, verdict }, ref) {
   const [printed, setPrinted] = useState(0); // columns printed so far
   const [touched, setTouched] = useState(false);
   const [picked, setPicked] = useState(null);
-  const s = useRef({ pos: 0, vel: 0, raf: 0, last: 0, auto: null, drag: null, printed: 0, fed: false, all: false, wince: 0, wt: 0 }).current;
+  const s = useRef({ pos: 0, vel: 0, raf: 0, last: 0, auto: null, drag: null, printed: 0, fed: false, seen: false, marks: null, all: false, wince: 0, wt: 0 }).current;
 
   const n = marks.length;
   const geom = useMemo(() => (box.w && n ? fit(n, box.w, box.h) : { pitch: 12, rows: 1, cols: 0 }), [n, box.w, box.h]);
@@ -100,8 +107,10 @@ const Scene = forwardRef(function Scene({ marks, said, verdict }, ref) {
     if (strip.current) strip.current.style.transform = `translate3d(${pos - F + HEAD}px,0,0)`;
     if (feed.current) feed.current.style.backgroundPositionX = `${(pos % 24).toFixed(1)}px`;
     const period = Math.max(pitch * 2, 30);
-    const crank = 0.5 - 0.5 * Math.cos((2 * Math.PI * pos) / period);
-    if (refs.limb.current) refs.limb.current.style.transform = `rotate(${(crank * 44).toFixed(2)}deg)`;
+    // The lever rests when the tape is all out. On a phone the tape is tall, so the swing is short and stays off the marks.
+    const crank = F > 0 && pos >= F - 0.5 ? 0 : 0.5 - 0.5 * Math.cos((2 * Math.PI * pos) / period);
+    const swing = typeof innerWidth === "number" && innerWidth < 760 ? 14 : 44;
+    if (refs.limb.current) refs.limb.current.style.transform = `rotate(${(crank * swing).toFixed(2)}deg)`;
     if (refs.roll.current) refs.roll.current.style.transform = `rotate(${(pos * 1.4).toFixed(1)}deg)`;
     const now = performance.now();
     const down = now < s.wince;
@@ -167,21 +176,35 @@ const Scene = forwardRef(function Scene({ marks, said, verdict }, ref) {
     return () => ro.disconnect();
   }, []);
 
-  // A different plan or spending level is a different tape. Keep a finished tape finished, otherwise keep what was pulled.
+  // A different plan or spending level is a different tape: the machine prints it straight away, from the start,
+  // so moving the slider shows its effect without a second press. A resize keeps what was pulled.
   useLayoutEffect(() => {
-    s.pos = s.all ? full : Math.min(s.pos, full);
+    const fresh = s.marks !== marks;
+    s.marks = marks;
     s.printed = -1;
-    draw(true);
+    if (fresh && s.seen && full) {
+      s.vel = 0; s.all = false; s.auto = null;
+      if (still()) { s.pos = full; draw(true); }
+      else {
+        s.pos = 0;
+        draw(true);
+        s.auto = { from: 0, to: null, t0: performance.now(), dur: 900 };
+        run();
+      }
+    } else {
+      s.pos = s.all ? full : Math.min(s.pos, full);
+      draw(true);
+    }
+    if (full) s.seen = true;
     setPicked(null);
-  }, [full, marks, draw]);
+  }, [full, marks, draw, run]);
 
   // Alive on arrival: the machine feeds the first third of the tape by itself. The rest is the visitor's to pull.
   useEffect(() => {
-    if (!full) { s.fed = false; return; }
-    if (s.fed) return;
+    if (!full || s.fed) return;
     s.fed = true;
     const to = Math.min(full, geom.pitch * Math.max(3, Math.ceil(geom.cols / 3)));
-    if (s.pos >= to) return;
+    if (s.auto || s.pos >= to) return;
     if (still()) { s.pos = to; draw(); return; }
     s.auto = { from: s.pos, to, t0: performance.now() + 350, dur: 900 };
     const id = setTimeout(run, 350);
@@ -236,29 +259,31 @@ const Scene = forwardRef(function Scene({ marks, said, verdict }, ref) {
   const shown = Math.min(n, printed * geom.rows);
   let out = 0;
   for (let i = 0; i < shown; i++) if (!marks[i].ok) out++;
-  // The legend counts every retirement in the data, not the marks that happen to be on screen.
-  let ranOut = 0;
-  for (const k of marks) if (!k.ok) ranOut++;
+  const done = geom.cols > 0 && printed >= geom.cols;
+  useEffect(() => { onDone?.(done); }, [done, onDone]);
   const pick = picked !== null && picked < shown ? marks[picked] : null;
 
   return (
     <div className={"scene" + (touched ? "" : " fresh")}>
-      <Machine said={said} verdict={printed >= geom.cols && geom.cols ? verdict : null} refs={refs} />
+      <Machine said={said} verdict={done ? verdict : null} refs={refs} />
       <div
         className="tape" ref={win} tabIndex={0} role="slider" aria-label="Paper tape. Right arrow prints the next column of past retirements."
         aria-valuemin={0} aria-valuemax={n} aria-valuenow={shown} aria-valuetext={`${shown} of ${n} printed, ${out} ran out`}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onKeyDown={onKey}
       >
         <div className="feed" ref={feed} />
-        <div className="strip" ref={strip} style={{ width: full, "--pitch": `${geom.pitch}px`, "--gap": `${geom.pitch >= 14 ? 4 : geom.pitch >= 9 ? 2 : 1}px` }}>
+        <div className="strip" ref={strip} style={{ width: full, "--pitch": `${geom.pitch}px`, "--gap": `${geom.pitch >= 24 ? 4 : geom.pitch >= 20 ? 3 : geom.pitch >= 17 ? 2 : 1}px` }}>
           {cols.map((c, i) => <Column key={i} marks={c} first={i * geom.rows} on={i < printed} />)}
           <svg className="grip" viewBox="0 0 44 24" aria-hidden="true"><path d="M4 4l8 8-8 8M18 4l8 8-8 8M32 4l8 8-8 8" fill="none" stroke="#2A2420" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>
         </div>
       </div>
+      {/* The legend counts with the tape. When the last column is out, the result is stamped beside it. */}
       <p className="tally">
-        <span><i className="key ok" />lasted <b data-testid="total-lasted">{n - ranOut}</b></span>
-        <span><i className="key bad" />ran out <b data-testid="total-out">{ranOut}</b></span>
-        {n > 0 && shown < n && <span className="sofar" data-testid="printed">{`printed ${shown}/${n}`}</span>}
+        <span><i className="key ok" />lasted <b data-testid="lasted-so-far">{shown - out}</b></span>
+        <span><i className="key bad" />ran out <b data-testid="out-so-far">{out}</b></span>
+        {n > 0 && (done && happened !== null
+          ? <span className="stamp" data-testid="stamp">{`${happened}% lasted`}</span>
+          : <span className="sofar" data-testid="printed">{`${shown}/${n} printed`}</span>)}
       </p>
       <p className="readout" role="status">{pick ? pick.title : ""}</p>
     </div>

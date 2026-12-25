@@ -86,7 +86,7 @@ function Dots({ bins }) {
 // One full sentence under the numbers. The comparison is always with the average rating of the marks.
 // "Cannot tell" names today's rating only when the range holds that too, so the line is never looser than the count.
 function verdictLine(verdict, shown, said, sum, horizon) {
-  const few = `${sum.n > 1 ? "They overlap: only" : "Only"} ${sum.calendar} separate ${horizon} year period${sum.calendar === 1 ? "" : "s"}.`;
+  const few = `${sum.n > 1 ? `But those ${sum.n} overlap: only` : "But that is only"} ${sum.calendar} separate ${horizon} year stretch${sum.calendar === 1 ? "" : "es"}.`;
   if (verdict === "too hopeful") return `Too hopeful: even the top of the range is under their average rating, ${shown.avg}%.`;
   if (verdict === "too gloomy") return `Too gloomy: even the bottom of the range is over their average rating, ${shown.avg}%.`;
   if (shown.lo <= said && said <= shown.hi) return `${few} Cannot tell if ${said}% was wrong.`;
@@ -102,6 +102,7 @@ export default function App() {
   const [horizon, setHorizon] = useState(30);
   const [country, setCountry] = useState("USA");
   const scene = useRef(null);
+  const [done, setDone] = useState(false);
   const mixKey = Math.round(mix * 100);
   const plan = useJson(`/data/plan_${mixKey}_${horizon}.json`);
 
@@ -157,32 +158,45 @@ export default function App() {
     hi: sum.hi === null ? null : Math.round(sum.hi * 100),
   } : null;
   const verdict = shown ? verdictOf(shown.lo, shown.hi, parseFloat(shown.avg)) : null;
+  // The main button always goes to the spending level where the standard method reads closest to 90%.
+  const w90 = today?.f.mc ? m.wgrid[closestTo(today.f.mc, 90)] : null;
   const pullTape = () => {
-    if (today?.f.mc) setChosen(m.wgrid[closestTo(today.f.mc, 90)]);
+    if (w90 !== null) setChosen(w90);
     scene.current?.pull();
   };
   const said = std?.p;
+  const place = m.countries[country].name;
+  const starts = std?.near.length ? [std.near[0].s, std.near[std.near.length - 1].s] : null;
+  const lands = sum?.n ? `${sum.countries} ${sum.countries === 1 ? "country" : "countries"}` : "";
 
   return (
     <main>
       <section className="hero" data-testid="answer" data-plan={`${mixKey}_${horizon}`} data-country={country}>
         <div className="top">
-          <p className="kicker"><b>Ninety Percent</b><span className="wide"> checks a retirement calculator's odds against what really happened.</span></p>
-          <h1>{said === undefined ? "How often a rating really held" : `How often a retirement rated ${said}% really lasted`}</h1>
-          {!std ? <p className="lede">Loading this plan…</p> : said === undefined ? <p className="lede">No forecast for this plan in this country.</p> : shown ? (
-            <p className="lede" aria-live="polite">
-              {`Of ${sum.n} past retirement${sum.n === 1 ? "" : "s"} rated near ${said}%, `}<b data-testid="happened">{`${shown.happened}%`}</b>{" lasted. "}
-              {shown.lo !== null && <>Could be <span data-testid="interval">{`${shown.lo}% to ${shown.hi}%.`}</span></>}
-            </p>
-          ) : <p className="lede">Nothing to check it against.</p>}
+          <p className="kicker"><b>Ninety Percent</b> checks a retirement calculator's "90% chance" against history.</p>
+          <h1 aria-live="polite">
+            {!std ? "Loading this plan…" : said === undefined ? "No forecast for this plan in this country." : shown
+              ? <>{`It said ${said}%. `}<span className="then">It happened <span data-testid="happened">{`${shown.happened}%.`}</span></span></>
+              : `It said ${said}%. Nothing to check it against.`}
+          </h1>
           {std && said !== undefined && (
             <p className="verdict" data-testid="verdict">
               {!shown ? `No past retirement was rated within ${BAND} points of ${said}%.`
                 : verdict === "too few to say" ? `Too few to say: these come from ${sum.countries} ${sum.countries === 1 ? "country" : "countries"}.` : verdictLine(verdict, shown, said, sum, horizon)}
             </p>
           )}
+          {std && said !== undefined && (
+            <p className="plan" data-testid="plan-line">
+              <span className="narrow">{`${mixKey}/${100 - mixKey} stocks/bonds, ${horizon} years, ${place}.${starts ? ` ${lands} since ${starts[0]}.` : ""} Data: macrohistory.net`}</span>
+              <span className="wide">
+                {`The plan: ${mixKey}/${100 - mixKey} stocks and bonds for ${horizon} years, rated today for ${place} by the standard random-draw method. `}
+                {starts && `The ${sum.n} past retirement${sum.n === 1 ? "" : "s"} it rated near ${said}% started ${starts[0]} to ${starts[1]} in ${lands}. `}
+                Data: Jordà-Schularick-Taylor Macrohistory Database.
+              </span>
+            </p>
+          )}
         </div>
-        <Scene ref={scene} marks={marks} said={std && said !== undefined ? said : null} verdict={verdict} />
+        <Scene ref={scene} marks={marks} said={std && said !== undefined ? said : null} verdict={verdict} happened={shown ? shown.happened : null} onDone={setDone} />
         <div className="desk">
           <label className="slider">
             <span>Spend <b>{`${w.toFixed(2)}%`}</b> a year</span>
@@ -191,15 +205,19 @@ export default function App() {
             <span className="ends" aria-hidden="true"><i>{`${m.wgrid[0]}%`}</i><i>{`${m.wgrid[m.wgrid.length - 1]}%`}</i></span>
             <span id="spend-note" className="sr">Moving this changes the rating in the machine's window and the marks on the tape.</span>
           </label>
-          <button className="main" data-testid="main-button" onClick={pullTape} disabled={!today?.f.mc}>Pull the tape</button>
-          <a className="planlink" href="#plan">{`${mixKey}/${100 - mixKey} stocks/bonds, ${horizon} years, ${m.countries[country].name}`}</a>
+          <button className="main" data-testid="main-button" onClick={pullTape} disabled={!today?.f.mc}>
+            {w90 !== null && w !== w90 ? "Back to about 90%" : done ? "Print it again" : marks.length ? `Print all ${marks.length}` : "Print the tape"}
+          </button>
+          <a className="planlink" href="#plan">Change the plan</a>
         </div>
       </section>
 
       {std && said !== undefined && shown && (
         <p className="count">
-          <span className="narrow">Ninety Percent checks a retirement calculator's odds against what really happened. </span>
-          {"These were rated "}<span data-testid="rated-avg">{`${shown.avg}%`}</span>{" on average. They cover "}
+          {`Of ${sum.n} past retirement${sum.n === 1 ? "" : "s"} rated within ${BAND} points of ${said}%, the money lasted in ${sum.hits}. `}
+          {shown.lo !== null && <>With so few separate stretches, the true share could be <span data-testid="interval">{`${shown.lo}% to ${shown.hi}%.`}</span>{" "}</>}
+          {shown.hi === 100 && <span data-testid="why-100">The top is a real 100%, not a cap: the retirements come from only a few eras, and a redraw can pick only eras where every one lasted. </span>}
+          {"They were rated "}<span data-testid="rated-avg">{`${shown.avg}%`}</span>{" on average. They cover "}
           <span data-testid="periods-calendar">{`${sum.calendar} separate calendar period${sum.calendar === 1 ? "" : "s"},`}</span>{" "}
           <span data-testid="periods-country">{`${sum.within} counted within each country.`}</span>
         </p>
@@ -220,7 +238,7 @@ export default function App() {
           <summary>How to read each mark and the range</summary>
           <p>
             {said !== undefined && <>Today the standard method gives this example plan {said}%, using only {m.countries[country].name}'s records up to {m.last_year}. </>}
-            Each mark on the tape is one real retirement with the same plan that the same method, using only data from before its start year, rated within {BAND} points of that. A dark mark means the money lasted. A blue mark means it ran out.
+            Each mark on the tape is one real retirement with the same plan that the same method, using only data from before its start year, rated within {BAND} points of that. A dark mark means the money lasted. A blue mark means it ran out. The legend counts the marks printed so far, and the stamp at the end is the share that lasted.
             {sum?.n > 0 && sum.yearsShort !== null && <> <span data-testid="years-short">The ones that ran out did so {sum.yearsShort.toFixed(1)} years early on average.</span></>}
             {" "}Tap a mark to read its country and start year.
           </p>
