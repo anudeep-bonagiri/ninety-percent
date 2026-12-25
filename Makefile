@@ -1,7 +1,12 @@
-# One command rebuilds every number: make all
+# First command for a fresh clone: make quick. One command rebuilds every number: make all
 PY = .venv/bin/python
 
 all: venv build test
+
+# install, rebuild one plan shape from the raw file, compare it with the committed numbers, run the tests
+quick: venv
+	$(PY) scripts/quick.py
+	$(MAKE) test
 
 venv: .venv/ok
 .venv/ok: requirements.txt
@@ -22,4 +27,4 @@ test: venv
 site: 
 	cd site && npm install && npm run build
 
-.PHONY: all venv spike build test site
+.PHONY: all quick venv spike build test site

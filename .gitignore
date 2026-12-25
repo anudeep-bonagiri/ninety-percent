@@ -31,3 +31,4 @@ docs/facts.json
 site/dist/
 .pytest_cache/
 docs/build.json
+.quick/
