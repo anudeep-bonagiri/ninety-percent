@@ -87,6 +87,11 @@ function Dots({ bins }) {
 // "Cannot tell" names today's rating only when the range holds that too, so the line is never looser than the count.
 function verdictLine(verdict, shown, said, sum, horizon) {
   const few = `${sum.n > 1 ? `But those ${sum.n} overlap: only` : "But that is only"} ${sum.calendar} separate ${horizon} year stretch${sum.calendar === 1 ? "" : "es"}.`;
+  // Under 3 separate stretches the verdict stands on the count rule, but the line says how little is behind it.
+  if (sum.calendar < 3 && verdict !== "cannot tell") {
+    const lead = verdict === "too hopeful" ? "Too hopeful" : "Too gloomy";
+    return `${lead} on ${sum.n === 1 ? "this one" : `these ${sum.n}`}, but ${sum.n === 1 ? "it is" : "they are"} only ${sum.calendar} separate ${horizon} year stretch${sum.calendar === 1 ? "" : "es"}.`;
+  }
   if (verdict === "too hopeful") return `Too hopeful: even the top of the range is under their average rating, ${shown.avg}%.`;
   if (verdict === "too gloomy") return `Too gloomy: even the bottom of the range is over their average rating, ${shown.avg}%.`;
   if (shown.lo <= said && said <= shown.hi) return `${few} Cannot tell if ${said}% was wrong.`;
@@ -215,8 +220,9 @@ export default function App() {
       {std && said !== undefined && shown && (
         <p className="count">
           {`Of ${sum.n} past retirement${sum.n === 1 ? "" : "s"} rated within ${BAND} points of ${said}%, the money lasted in ${sum.hits}. `}
-          {shown.lo !== null && <>With so few separate stretches, the true share could be <span data-testid="interval">{`${shown.lo}% to ${shown.hi}%.`}</span>{" "}</>}
-          {shown.hi === 100 && <span data-testid="why-100">The top is a real 100%, not a cap: the retirements come from only a few eras, and a redraw can pick only eras where every one lasted. </span>}
+          {shown.lo !== null && shown.lo !== shown.hi && <>With so few separate stretches, the true share could be <span data-testid="interval">{`${shown.lo}% to ${shown.hi}%.`}</span>{" "}</>}
+          {shown.lo !== null && shown.lo === shown.hi && <>Every country and every era gave the same result, so redrawing them cannot move the range: <span data-testid="interval">{`${shown.lo}% to ${shown.hi}%.`}</span> That is a limit of the method, not certainty.{" "}</>}
+          {shown.hi === 100 && shown.lo !== 100 && <span data-testid="why-100">The top is a real 100%, not a cap: the retirements come from only a few eras, and a redraw can pick only eras where every one lasted. </span>}
           {"They were rated "}<span data-testid="rated-avg">{`${shown.avg}%`}</span>{" on average. They cover "}
           <span data-testid="periods-calendar">{`${sum.calendar} separate calendar period${sum.calendar === 1 ? "" : "s"},`}</span>{" "}
           <span data-testid="periods-country">{`${sum.within} counted within each country.`}</span>
@@ -288,7 +294,7 @@ export default function App() {
                   {c.p !== undefined && (
                     <p className="past">
                       {c.sum.n === 0 ? `It never rated a past retirement within ${BAND} points of ${c.p}%.`
-                        : `Past retirements it rated within ${BAND} points of ${c.p}%: the money lasted in ${c.sum.hits} of ${c.sum.n}, ${pc(c.sum.rate)}. ${c.sum.lo === null ? "Too few countries to give a range." : `Could be ${pc(c.sum.lo)} to ${pc(c.sum.hi)}.`}`}
+                        : `Past retirements it rated within ${BAND} points of ${c.p}%: the money lasted in ${c.sum.hits} of ${c.sum.n}, ${pc(c.sum.rate)}. ${c.sum.lo === null ? "Too few countries to give a range." : c.sum.lo === c.sum.hi ? `Every redraw of countries and eras gave ${pc(c.sum.lo)}. That is a limit of the method, not certainty.` : `Could be ${pc(c.sum.lo)} to ${pc(c.sum.hi)}.`}`}
                     </p>
                   )}
                   <Dots bins={c.bins} />
