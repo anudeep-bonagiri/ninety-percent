@@ -5,12 +5,23 @@ import { testSet, ratedNear, summarize, calibration, lasted, yearsFunded, verdic
 const versus = (v, wi) => (v.lo ? `${v.verdict[wi]} (${v.lo[wi].toFixed(3)} to ${v.hi[wi].toFixed(3)})` : v.verdict[wi]);
 
 const METHODS = [
-  { id: "mc", name: "Standard random draws", how: "Each simulated year is an independent draw from one bell curve fitted to this country's past returns. This is what most calculators do." },
+  { id: "mc", name: "Standard random draws", how: "Each simulated year is an independent draw from one bell curve fitted to this country's past returns." },
   { id: "bb", name: "Block bootstrap", how: "Replays real past years in runs of five, so bad years stay together." },
   { id: "hist", name: "Plain history", how: "The share of this country's own finished retirements that the plan would have paid for." },
   { id: "ml", name: "Learned model", how: "Gradient boosting with isotonic recalibration. Trained only on other countries, and only on retirements that had already ended." },
 ];
 const BAND = 5;
+// Opened 2026-12-25. It calls traditional Monte Carlo "the most commonly used approach to forecasting in financial planning".
+const METHOD_SOURCE = "https://www.kitces.com/blog/monte-carlo-models-simulation-forecast-error-brier-score-retirement-planning/";
+
+// One line on why plain history and the standard method give different numbers for the same plan.
+function gapLine(hist, mc) {
+  const why = "History replays only the runs of years this country really had. The standard method draws every year on its own, so it also counts runs that never happened.";
+  if (mc === undefined) return null;
+  if (hist === undefined) return "Plain history has no finished retirements to count for this plan here, so it gives no number to set beside the standard method.";
+  if (hist === mc) return `Plain history and the standard method both say ${mc}% here, by different routes. ${why}`;
+  return `Why plain history says ${hist}% and the standard method says ${mc}%: ${why.replace("History", "history")}`;
+}
 const pc = (x, d = 0) => (x * 100).toFixed(d) + "%";
 
 function useJson(path) {
@@ -207,6 +218,7 @@ export default function App() {
         <h2>What the tape shows</h2>
         <p>
           The standard method draws each simulated year at random from one bell curve fitted to past returns.
+          {" "}A common method in retirement calculators: a study of planning forecasts calls it "the most commonly used approach to forecasting in financial planning" (<a data-testid="method-source" href={METHOD_SOURCE}>Kitces.com, Tharp and Fitzpatrick</a>).
           {std?.p !== undefined && <> Today it gives this example plan {std.p}%, using only {m.countries[country].name}'s records up to {m.last_year}.</>}
           {" "}Each mark on the tape is one real retirement with the same plan that the same method, using only data from before its start year, rated within {BAND} points of that. A dark mark means the money lasted. A blue mark means it ran out.
           {sum?.n > 0 && sum.yearsShort !== null && <> <span data-testid="years-short">The ones that ran out did so {sum.yearsShort.toFixed(1)} years early on average.</span></>}
@@ -251,6 +263,7 @@ export default function App() {
               Each number is for the example plan starting in {m.last_year + 1}, at {w.toFixed(2)}% spending. Each method is checked on the same past retirements as the tape.
               {view.base !== undefined && <> For reference, {view.base}% of all finished {horizon} year retirements on record, in every country, paid for this plan.</>}
             </p>
+            {gapLine(view.cards[2].p, view.cards[0].p) && <p className="note" data-testid="gap-line">{gapLine(view.cards[2].p, view.cards[0].p)}</p>}
             <div className="cards">
               {view.cards.map((c) => (
                 <article key={c.id} className="card">
