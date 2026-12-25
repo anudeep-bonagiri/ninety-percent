@@ -47,10 +47,10 @@ function Machine({ said, verdict, refs }) {
         <rect x="28" y="222" width="36" height="14" rx="4" fill="#6B625A" />
         <rect x="126" y="222" width="36" height="14" rx="4" fill="#6B625A" />
         <g ref={refs.limb} className="limb">
-          <line x1="172" y1="92" x2="194" y2="52" stroke="#2A2420" strokeWidth="8" strokeLinecap="round" />
-          <circle cx="194" cy="48" r="10" fill="#2A2420" />
+          <line className="arm" x1="172" y1="92" x2="194" y2="52" strokeWidth="8" strokeLinecap="round" />
+          <circle className="knob" cx="194" cy="48" r="10" />
         </g>
-        <rect x="8" y="52" width="172" height="176" rx="20" fill="#2A2420" />
+        <rect className="shell" x="8" y="52" width="172" height="176" rx="20" fill="#2A2420" />
         <rect x="24" y="68" width="140" height="44" rx="6" fill="#FBF7EE" />
         <circle cx="68" cy="142" r="14" fill="#FBF7EE" /><circle cx="122" cy="142" r="14" fill="#FBF7EE" />
         <g ref={refs.pupils} className="pupils">
@@ -175,12 +175,12 @@ const Scene = forwardRef(function Scene({ marks, said, verdict }, ref) {
     setPicked(null);
   }, [full, marks, draw]);
 
-  // Alive on arrival: the machine feeds the first three columns by itself.
+  // Alive on arrival: the machine feeds the first third of the tape by itself. The rest is the visitor's to pull.
   useEffect(() => {
     if (!full) { s.fed = false; return; }
     if (s.fed) return;
     s.fed = true;
-    const to = Math.min(full, geom.pitch * 3);
+    const to = Math.min(full, geom.pitch * Math.max(3, Math.ceil(geom.cols / 3)));
     if (s.pos >= to) return;
     if (still()) { s.pos = to; draw(); return; }
     s.auto = { from: s.pos, to, t0: performance.now() + 350, dur: 900 };
@@ -236,6 +236,9 @@ const Scene = forwardRef(function Scene({ marks, said, verdict }, ref) {
   const shown = Math.min(n, printed * geom.rows);
   let out = 0;
   for (let i = 0; i < shown; i++) if (!marks[i].ok) out++;
+  // The legend counts every retirement in the data, not the marks that happen to be on screen.
+  let ranOut = 0;
+  for (const k of marks) if (!k.ok) ranOut++;
   const pick = picked !== null && picked < shown ? marks[picked] : null;
 
   return (
@@ -253,8 +256,9 @@ const Scene = forwardRef(function Scene({ marks, said, verdict }, ref) {
         </div>
       </div>
       <p className="tally">
-        <span><i className="key ok" />lasted <b>{shown - out}</b></span>
-        <span><i className="key bad" />ran out <b>{out}</b></span>
+        <span><i className="key ok" />lasted <b data-testid="total-lasted">{n - ranOut}</b></span>
+        <span><i className="key bad" />ran out <b data-testid="total-out">{ranOut}</b></span>
+        {n > 0 && shown < n && <span className="sofar" data-testid="printed">{`printed ${shown}/${n}`}</span>}
       </p>
       <p className="readout" role="status">{pick ? pick.title : ""}</p>
     </div>

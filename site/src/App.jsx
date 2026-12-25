@@ -83,11 +83,15 @@ function Dots({ bins }) {
   );
 }
 
-const VERDICT = {
-  "cannot tell": (avg) => `Cannot tell: the range includes ${avg}%.`,
-  "too hopeful": (avg) => `Too hopeful: the range is under ${avg}%.`,
-  "too gloomy": (avg) => `Too gloomy: the range is over ${avg}%.`,
-};
+// One full sentence under the numbers. The comparison is always with the average rating of the marks.
+// "Cannot tell" names today's rating only when the range holds that too, so the line is never looser than the count.
+function verdictLine(verdict, shown, said, sum, horizon) {
+  const few = `${sum.n > 1 ? "They overlap: only" : "Only"} ${sum.calendar} separate ${horizon} year period${sum.calendar === 1 ? "" : "s"}.`;
+  if (verdict === "too hopeful") return `Too hopeful: even the top of the range is under their average rating, ${shown.avg}%.`;
+  if (verdict === "too gloomy") return `Too gloomy: even the bottom of the range is over their average rating, ${shown.avg}%.`;
+  if (shown.lo <= said && said <= shown.hi) return `${few} Cannot tell if ${said}% was wrong.`;
+  return `Cannot tell: the range includes their average rating, ${shown.avg}%.`;
+}
 
 export default function App() {
   const meta = useJson("/data/meta.json");
@@ -163,33 +167,38 @@ export default function App() {
     <main>
       <section className="hero" data-testid="answer" data-plan={`${mixKey}_${horizon}`} data-country={country}>
         <div className="top">
-          <h1>{said === undefined ? "How often a rating really held" : `How often a ${said}% retirement really lasted`}</h1>
+          <p className="kicker"><b>Ninety Percent</b><span className="wide"> checks a retirement calculator's odds against what really happened.</span></p>
+          <h1>{said === undefined ? "How often a rating really held" : `How often a retirement rated ${said}% really lasted`}</h1>
           {!std ? <p className="lede">Loading this plan…</p> : said === undefined ? <p className="lede">No forecast for this plan in this country.</p> : shown ? (
             <p className="lede" aria-live="polite">
               {`Of ${sum.n} past retirement${sum.n === 1 ? "" : "s"} rated near ${said}%, `}<b data-testid="happened">{`${shown.happened}%`}</b>{" lasted. "}
               {shown.lo !== null && <>Could be <span data-testid="interval">{`${shown.lo}% to ${shown.hi}%.`}</span></>}
             </p>
           ) : <p className="lede">Nothing to check it against.</p>}
+          {std && said !== undefined && (
+            <p className="verdict" data-testid="verdict">
+              {!shown ? `No past retirement was rated within ${BAND} points of ${said}%.`
+                : verdict === "too few to say" ? `Too few to say: these come from ${sum.countries} ${sum.countries === 1 ? "country" : "countries"}.` : verdictLine(verdict, shown, said, sum, horizon)}
+            </p>
+          )}
         </div>
         <Scene ref={scene} marks={marks} said={std && said !== undefined ? said : null} verdict={verdict} />
         <div className="desk">
           <label className="slider">
             <span>Spend <b>{`${w.toFixed(2)}%`}</b> a year</span>
-            <input data-testid="spend" type="range" min={m.wgrid[0]} max={m.wgrid[m.wgrid.length - 1]} step={0.25} value={w} onChange={(e) => setChosen(parseFloat(e.target.value))} />
+            <input data-testid="spend" type="range" min={m.wgrid[0]} max={m.wgrid[m.wgrid.length - 1]} step={0.25} value={w} onChange={(e) => setChosen(parseFloat(e.target.value))}
+              aria-describedby="spend-note" />
+            <span className="ends" aria-hidden="true"><i>{`${m.wgrid[0]}%`}</i><i>{`${m.wgrid[m.wgrid.length - 1]}%`}</i></span>
+            <span id="spend-note" className="sr">Moving this changes the rating in the machine's window and the marks on the tape.</span>
           </label>
           <button className="main" data-testid="main-button" onClick={pullTape} disabled={!today?.f.mc}>Pull the tape</button>
-          {std && said !== undefined && (
-            <p className="verdict" data-testid="verdict">
-              {!shown ? `No past retirement was rated within ${BAND} points of ${said}%.`
-                : verdict === "too few to say" ? `Too few to say: these come from ${sum.countries} ${sum.countries === 1 ? "country" : "countries"}.` : VERDICT[verdict](shown.avg)}
-            </p>
-          )}
-          <a className="planlink" href="#plan">{mixKey}/{100 - mixKey} stocks and bonds, {horizon} years, {m.countries[country].name}</a>
+          <a className="planlink" href="#plan">{`${mixKey}/${100 - mixKey} stocks/bonds, ${horizon} years, ${m.countries[country].name}`}</a>
         </div>
       </section>
 
       {std && said !== undefined && shown && (
         <p className="count">
+          <span className="narrow">Ninety Percent checks a retirement calculator's odds against what really happened. </span>
           {"These were rated "}<span data-testid="rated-avg">{`${shown.avg}%`}</span>{" on average. They cover "}
           <span data-testid="periods-calendar">{`${sum.calendar} separate calendar period${sum.calendar === 1 ? "" : "s"},`}</span>{" "}
           <span data-testid="periods-country">{`${sum.within} counted within each country.`}</span>
