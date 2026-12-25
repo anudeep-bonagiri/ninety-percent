@@ -168,7 +168,7 @@ export default function App() {
   return (
     <main>
       <section className="hero" data-testid="answer" data-plan={`${mixKey}_${horizon}`} data-country={country}>
-        <h1>How often a 90% retirement really lasted</h1>
+        <h1>{std?.p === undefined ? "How often a rating really held" : `How often a ${std.p}% retirement really lasted`}</h1>
         <p className="plan">{mixKey}/{100 - mixKey} stocks and bonds, {horizon} years, {m.countries[country].name}</p>
         {!view ? <p className="said">Loading this plan…</p> : std.p === undefined ? <p className="said">No forecast for this plan in this country.</p> : (
           <p className="said" aria-live="polite">
