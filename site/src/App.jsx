@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { ratedNear, summarize, calibration, lasted, yearsFunded } from "./stats.js";
 
+// One cell of the score table. No interval is drawn when there are too few countries to make one.
+const versus = (v, wi) => (v.lo ? `${v.verdict[wi]} (${v.lo[wi].toFixed(3)} to ${v.hi[wi].toFixed(3)})` : v.verdict[wi]);
+
 const METHODS = [
   { id: "mc", name: "Standard random draws", how: "Each simulated year is an independent draw from one bell curve fitted to this country's past returns. This is what most calculators do." },
   { id: "bb", name: "Block bootstrap", how: "Replays real past years in runs of five, so bad years stay together." },
@@ -195,19 +198,19 @@ export default function App() {
                 <table>
                   <thead><tr><th>Method</th><th>Brier score (lower is better)</th><th>Against the base rate</th><th>Against standard</th></tr></thead>
                   <tbody>
-                    {[...METHODS, { id: "base", name: "Base rate (reference)" }].map((d) => (
+                    {[...METHODS, { id: "fix", name: "Standard method, corrected" }, { id: "base", name: "Base rate (reference)" }].filter((d) => rep.brier[d.id]).map((d) => (
                       <tr key={d.id}>
                         <td>{d.name}</td>
                         <td>{rep.brier[d.id][wi].toFixed(3)}</td>
-                        <td>{d.id === "base" ? "" : `${rep.vs_base[d.id].verdict[wi]} (${rep.vs_base[d.id].lo[wi].toFixed(3)} to ${rep.vs_base[d.id].hi[wi].toFixed(3)})`}</td>
-                        <td>{d.id === "mc" ? "" : `${rep.vs_mc[d.id].verdict[wi]} (${rep.vs_mc[d.id].lo[wi].toFixed(3)} to ${rep.vs_mc[d.id].hi[wi].toFixed(3)})`}</td>
+                        <td>{d.id === "base" ? "" : versus(rep.vs_base[d.id], wi)}</td>
+                        <td>{d.id === "mc" ? "" : versus(rep.vs_mc[d.id], wi)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
                 <p className="used">
-                  Test set: {rep.n} retirements starting {rep.first_start} to {rep.last_start} in {rep.countries} countries that every method could score. Only {rep.non_overlapping} share no years. The plan was paid for in {pc(rep.happened[wi])} of them.
-                  The base rate is the share of all earlier finished retirements that paid for the plan. Brackets are 95% intervals on the score difference, resampling whole countries. "Cannot tell" means the interval includes zero.
+                  Test set: {rep.n} retirements starting {rep.first_start} to {rep.last_start} in {rep.countries} countries that every method could score. They cover {rep.calendar_periods} separate calendar periods ({rep.non_overlapping} when counted within each country, but countries share the same years). The plan was paid for in {pc(rep.happened[wi])} of them.
+                  The base rate is the share of all earlier finished retirements that paid for the plan. The corrected method passes the standard rating through a map from what it said to what happened, fitted only on other countries and on retirements that had already ended. Brackets are 95% intervals on the score difference, resampling whole countries and then whole eras, with the wider one shown. "Cannot tell" means the interval includes zero.
                 </p>
               </>
             )}
