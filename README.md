@@ -29,12 +29,26 @@ How the page counts:
 
 ## Run it
 
-Needs Python 3.13, Node 24 and make. No API key. No network if `data/JSTdatasetR6.xlsx` is present. If it is missing, the build downloads it from the official link.
+Needs Python 3.13, Node 24 and make. No API key. The only network use is pip installing the pinned packages in `requirements.txt`. If `data/JSTdatasetR6.xlsx` is missing, the build downloads it from the official link.
 
 ```
-make all                      # venv, rebuild every number (about 4 minutes on 14 cores), run the tests
+make quick
+```
+
+`make quick` takes about a minute. It does three things and stops:
+
+1. Installs the pinned Python packages into `.venv` in this folder.
+2. Rebuilds one plan shape (60/40 mix, 30 years, all six methods, 16 countries) from `data/JSTdatasetR6.xlsx` into `.quick/plan_60_30.json` and compares it with the committed `site/public/data/plan_60_30.json`. It prints "Equal to the committed file" or stops with an error and the rows that differ.
+3. Runs the tests.
+
+To check another shape: `.venv/bin/python scripts/quick.py 80 20` (mix 40, 60 or 80; length 10, 15, 20 or 30).
+
+To rebuild everything and open the page:
+
+```
+make all                      # rebuild all 12 plan shapes and the score table (about 4 minutes on 14 cores), run the tests
 make site                     # install and build the static site
-cd site && npm run dev        # open the page locally
+cd site && npm run dev        # open the page locally; this one keeps running until you stop it
 ```
 
 Other commands:
