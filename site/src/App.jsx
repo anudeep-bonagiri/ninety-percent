@@ -24,15 +24,21 @@ function gapLine(hist, mc) {
 }
 const pc = (x, d = 0) => (x * 100).toFixed(d) + "%";
 
+// A file that has not answered after this long counts as not loaded, so the page never waits forever.
+const GIVE_UP_MS = 20000;
+
 function useJson(path) {
   const [state, setState] = useState({ path: null, data: null, error: null });
   useEffect(() => {
     let live = true;
-    fetch(path)
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), GIVE_UP_MS);
+    fetch(path, { signal: stop.signal })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status))))
       .then((data) => live && setState({ path, data, error: null }))
-      .catch((error) => live && setState({ path, data: null, error }));
-    return () => { live = false; };
+      .catch((error) => live && setState({ path, data: null, error }))
+      .finally(() => clearTimeout(timer));
+    return () => { live = false; clearTimeout(timer); stop.abort(); };
   }, [path]);
   return state.path === path ? state : { data: null, error: null };
 }
@@ -286,7 +292,9 @@ export default function App() {
 
           <section>
             <h2>Scores for this plan, against a plain base rate</h2>
-            {!rep ? <p>No start years were scored by every method for this plan.</p> : (
+            {report.error ? <p className="warn" data-testid="scores-state">The scores file could not load, so no scores are shown. Reload to try again.</p>
+              : !report.data ? <p data-testid="scores-state">Loading the scores…</p>
+              : !rep ? <p data-testid="scores-state">No start years were scored by every method for this plan.</p> : (
               <>
                 <div className="scroll"><table>
                   <thead><tr><th>Method</th><th>Brier score (lower is better)</th><th>Against the base rate</th><th>Against standard</th></tr></thead>
