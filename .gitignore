@@ -32,3 +32,5 @@ site/dist/
 .pytest_cache/
 docs/build.json
 .quick/
+docs/inspo/
+docs/style.json
