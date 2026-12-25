@@ -45,7 +45,10 @@ def mix_returns(rs, rb, stock_share):
 
 
 def non_overlapping(starts, horizon):
-    """Greedy count of periods that share no year, for one country."""
+    """Greedy count of periods that share no year: take the earliest start, skip the next horizon years, repeat.
+
+    Give it one country's starts for the count within a country, or every start for separate calendar periods.
+    """
     count, next_free = 0, None
     for s in sorted(starts):
         if next_free is None or s >= next_free:

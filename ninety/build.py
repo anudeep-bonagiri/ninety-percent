@@ -1,17 +1,22 @@
 """Rebuild every number on the site from the one data file.  python -m ninety.build"""
+import glob
+import hashlib
 import json
 import os
 import zlib
 
 import numpy as np
 from joblib import Parallel, delayed
+from sklearn.isotonic import IsotonicRegression
 
 from . import core, data, methods as M
 
 OUT = os.path.join(data.ROOT, "site", "public", "data")
-METHODS = ("mc", "bb", "hist", "ml", "base")
+METHODS = ("mc", "bb", "hist", "ml", "base", "fix")
 N_BOOT = 2000
 CUTOFF_STEP = 10
+MIN_FIX_WINDOWS = 30  # finished retirements in other countries before the corrected method speaks
+WG_PCT = np.array([round(float(w) * 100, 2) for w in M.WGRID])
 
 
 def seed_for(iso, year, tag):
@@ -136,40 +141,111 @@ def build_forecasts(tables, real):
     return f, used
 
 
-def brier_table(rows, H, rng):
-    """Brier score per method and spending rate on the starts every method scored.
+def code_sha256():
+    """Hash of the code that made the numbers, so stale results can be told apart."""
+    h = hashlib.sha256()
+    for p in sorted(glob.glob(os.path.join(data.ROOT, "ninety", "*.py"))):
+        with open(p, "rb") as fh:
+            h.update(fh.read())
+    return h.hexdigest()
 
-    rows: list of (iso, s, sus_H, {method: odds}). Intervals resample whole countries.
+
+def lasted(rows):
+    """(n, W) 1.0 where the plan paid every year. Uses the outcome as written to the plan file."""
+    return np.array([r["a"][-1] >= WG_PCT - 1e-9 for r in rows], dtype=float)
+
+
+def fix_cutoff(s):
+    return 1880 + CUTOFF_STEP * ((s - 1880) // CUTOFF_STEP)
+
+
+def add_corrected(rows, H):
+    """Sixth method "fix": the standard method's rating passed through a map from what it said to what happened.
+
+    For a forecast in country C starting in year s the map is an isotonic regression fitted on other
+    countries only, and only on retirements that had ended by the start of s's decade. All spending
+    rates are pooled. It reads the ratings as published (whole percents), so anyone can refit it from
+    the plan file. Returns {(country, start): retirements the map was fitted on}.
     """
-    full = [r for r in rows if r[2] is not None and all(m in r[3] for m in METHODS)]
+    fin = [r for r in rows if r["a"] and "mc" in r["f"]]
+    if not fin:
+        return {}
+    c = np.array([r["c"] for r in fin])
+    end = np.array([r["s"] + H for r in fin])
+    x = np.array([r["f"]["mc"] for r in fin], dtype=float)
+    y = lasted(fin)
+    cache, n_train = {}, {}
+    for r in rows:
+        if "mc" not in r["f"]:
+            continue
+        key = (r["c"], fix_cutoff(r["s"]))
+        if key not in cache:
+            tr = (c != key[0]) & (end <= key[1])
+            cache[key] = (IsotonicRegression(y_min=0, y_max=1, out_of_bounds="clip").fit(x[tr].ravel(), y[tr].ravel()),
+                          int(tr.sum())) if tr.sum() >= MIN_FIX_WINDOWS else None
+        if cache[key] is None:
+            continue
+        model, n = cache[key]
+        r["f"]["fix"] = [int(round(float(v) * 100)) for v in model.predict(np.array(r["f"]["mc"], dtype=float))]
+        n_train[(r["c"], r["s"])] = n
+    return n_train
+
+
+def group_draws(keys, rng):
+    """Bootstrap weights for resampling whole groups. Returns (group sums maker, weights)."""
+    names = sorted(set(keys))
+    gid = np.array([names.index(k) for k in keys])
+    onehot = np.zeros((len(names), len(keys)))
+    onehot[gid, np.arange(len(keys))] = 1.0
+    draw = rng.integers(0, len(names), size=(N_BOOT, len(names)))
+    weight = np.zeros((N_BOOT, len(names)))
+    np.add.at(weight, (np.arange(N_BOOT)[:, None], draw), 1.0)
+    return onehot, weight, weight @ onehot.sum(axis=1)
+
+
+def interval(d, group):
+    """2.5 to 97.5 percent of the mean of d (n, W) when whole groups are resampled."""
+    onehot, weight, n_boot = group
+    lo, hi = np.percentile((weight @ (onehot @ d)) / n_boot[:, None], [2.5, 97.5], axis=0)
+    return np.round(lo, 4), np.round(hi, 4)
+
+
+def brier_table(rows, H, rng):
+    """Brier score per method and spending rate on the one test set: finished retirements all six methods scored.
+
+    rows: the plan file rows. Each comparison gets two intervals, one from resampling whole countries
+    and one from resampling whole eras (era = (start - 1870) // H). The wider one is shown and sets the verdict.
+    """
+    full = [r for r in rows if r["a"] and all(m in r["f"] for m in METHODS)]
     if not full:
         return None
-    isos = sorted({r[0] for r in full})
-    y = np.array([(r[2] >= M.WGRID - 1e-12) for r in full], dtype=float)          # (n, W)
-    cid = np.array([isos.index(r[0]) for r in full])
-    onehot = np.zeros((len(isos), len(full)))
-    onehot[cid, np.arange(len(full))] = 1.0
-    counts = onehot.sum(axis=1)
-    sq = {m: onehot @ (np.array([r[3][m] for r in full]) - y) ** 2 for m in METHODS}  # (C, W) sums
-    draw = rng.integers(0, len(isos), size=(N_BOOT, len(isos)))
-    weight = np.zeros((N_BOOT, len(isos)))
-    np.add.at(weight, (np.arange(N_BOOT)[:, None], draw), 1.0)
-    n_boot = weight @ counts
-    out = {"n": len(full), "countries": len(isos),
-           "non_overlapping": int(sum(core.non_overlapping([r[1] for r in full if r[0] == i], H) for i in isos)),
-           "first_start": int(min(r[1] for r in full)), "last_start": int(max(r[1] for r in full)),
+    isos = sorted({r["c"] for r in full})
+    starts = [r["s"] for r in full]
+    eras = [(s - 1870) // H for s in starts]
+    y = lasted(full)                                                               # (n, W)
+    sq = {m: (np.array([r["f"][m] for r in full], dtype=float) / 100 - y) ** 2 for m in METHODS}
+    out = {"n": len(full), "countries": len(isos), "eras": len(set(eras)),
+           "non_overlapping": int(sum(core.non_overlapping([r["s"] for r in full if r["c"] == i], H) for i in isos)),
+           "calendar_periods": int(core.non_overlapping(starts, H)),
+           "first_start": int(min(starts)), "last_start": int(max(starts)),
            "happened": np.round(y.mean(axis=0), 4).tolist(), "brier": {}, "vs_base": {}, "vs_mc": {}}
-    boot = {m: (weight @ sq[m]) / n_boot[:, None] for m in METHODS}
+    by_country = group_draws([r["c"] for r in full], rng)
+    by_era = group_draws(eras, rng)
     for m in METHODS:
-        out["brier"][m] = np.round(sq[m].sum(axis=0) / len(full), 4).tolist()
+        out["brier"][m] = np.round(sq[m].mean(axis=0), 4).tolist()
         for ref, name in (("base", "vs_base"), ("mc", "vs_mc")):
             if m == ref:
                 continue
-            diff = boot[m] - boot[ref]
-            lo, hi = np.percentile(diff, [2.5, 97.5], axis=0)
+            if len(isos) < 3:
+                out[name][m] = {"lo": None, "hi": None, "verdict": ["too few to say"] * len(WG_PCT)}
+                continue
+            d = sq[m] - sq[ref]
+            (clo, chi), (elo, ehi) = interval(d, by_country), interval(d, by_era)
+            lo, hi = np.minimum(clo, elo), np.maximum(chi, ehi)
             verdict = np.where(hi < 0, "better", np.where(lo > 0, "worse", "cannot tell"))
-            out[name][m] = {"lo": np.round(lo, 4).tolist(), "hi": np.round(hi, 4).tolist(),
-                            "verdict": verdict.tolist()}
+            out[name][m] = {"lo": lo.tolist(), "hi": hi.tolist(), "verdict": verdict.tolist(),
+                            "country": {"lo": clo.tolist(), "hi": chi.tolist()},
+                            "era": {"lo": elo.tolist(), "hi": ehi.tolist()}}
     return out
 
 
@@ -189,10 +265,9 @@ def main():
     real = realised(tables)
     f, used = build_forecasts(tables, real)
     last = int(df.year.max())
-    rng = np.random.default_rng(1870)
     report = {}
     for (mix, H), by_start in sorted(f.items()):
-        rows, table_rows = [], []
+        rows = []
         for (iso, s) in sorted(by_start):
             fc = by_start[(iso, s)]
             sus = real.get((iso, s, mix))
@@ -202,10 +277,11 @@ def main():
             rows.append({"c": iso, "s": s,
                          "a": [round(float(x) * 100, 3) for x in sus[:H]] if done else None,
                          "f": {m: pct(fc[m]) for m in METHODS if m in fc}})
-            table_rows.append((iso, s, sus[H - 1] if done else None, fc))
         key = f"{int(mix * 100)}_{H}"
+        for (iso, s), n in add_corrected(rows, H).items():
+            used.setdefault((iso, s), {})[f"fix_train_{key}"] = n
         write(f"plan_{key}.json", {"mix": mix, "horizon": H, "rows": rows})
-        report[key] = brier_table(table_rows, H, rng)
+        report[key] = brier_table(rows, H, np.random.default_rng(seed_for(key, H, "boot")))
     write("report.json", report)
 
     names = df.drop_duplicates("iso").set_index("iso").country.to_dict()
@@ -218,11 +294,11 @@ def main():
                           "now": used.get((iso, s), {})}
     no_returns = sorted(set(df.iso) - set(tables))
     write("meta.json", {
-        "wgrid": [round(float(w) * 100, 2) for w in M.WGRID], "mixes": list(M.MIXES),
+        "wgrid": WG_PCT.tolist(), "mixes": list(M.MIXES),
         "horizons": list(M.HORIZONS), "methods": list(METHODS), "last_year": last,
         "countries": countries, "no_returns": [names[i] for i in no_returns],
         "countries_in_file": int(df.iso.nunique()), "paths": M.N_PATHS, "block": M.BLOCK,
-        "n_boot": N_BOOT, "data_sha256": data.SHA256, "source": data.URL})
+        "n_boot": N_BOOT, "code_sha256": code_sha256(), "data_sha256": data.SHA256, "source": data.URL})
     k = report["60_20"]
     i4 = list(M.WGRID).index(0.04)
     print(f"countries with usable returns: {len(tables)} of {df.iso.nunique()}, data through {last}")
@@ -232,8 +308,8 @@ def main():
             print(key, "no starts scored by every method"); continue
         line = "  ".join(f"{m}={r['brier'][m][i4]:.3f}" for m in METHODS)
         v = "  ".join(f"{m}:{r['vs_base'][m]['verdict'][i4]}" for m in METHODS if m != "base")
-        print(f"mix_horizon {key}: 4% plan, n={r['n']} starts, {r['non_overlapping']} non-overlapping, "
-              f"{r['countries']} countries, {r['first_start']}-{r['last_start']}. Brier {line}. vs base rate: {v}")
+        print(f"mix_horizon {key}: 4% plan, n={r['n']} starts, {r['calendar_periods']} separate calendar periods "
+              f"({r['non_overlapping']} counted within each country), {r['countries']} countries, {r['eras']} eras, {r['first_start']}-{r['last_start']}. Brier {line}. vs base rate: {v}")
 
 
 if __name__ == "__main__":

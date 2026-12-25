@@ -91,6 +91,57 @@ def test_learned_model_never_sees_its_own_country_or_unfinished_plans():
     assert np.all(np.diff(M.predict_learned(m1, f)) <= 1e-12)
 
 
+def fake_rows(seed=3):
+    rng = np.random.default_rng(seed)
+    rows = []
+    for c in ("AAA", "BBB", "CCC", "DDD"):
+        for s in range(1890, 1990):
+            mc = np.sort(rng.integers(0, 101, len(build.WG_PCT)))[::-1]
+            done = s + 20 <= 1985
+            rows.append({"c": c, "s": s, "a": [float(rng.uniform(2, 8))] if done else None,
+                         "f": {"mc": [int(v) for v in mc]}})
+    return rows
+
+
+def test_corrected_method_never_sees_its_own_country_or_unfinished_plans():
+    """Change what happened in AAA, and everywhere for plans not yet ended by 1950. AAA's 1950s ratings must not move."""
+    a, b = fake_rows(), fake_rows()
+    for r in b:
+        if r["a"] and (r["c"] == "AAA" or r["s"] + 20 > 1950):
+            r["a"] = [0.0]
+    build.add_corrected(a, 20)
+    build.add_corrected(b, 20)
+    fa = {(r["c"], r["s"]): r["f"].get("fix") for r in a}
+    fb = {(r["c"], r["s"]): r["f"].get("fix") for r in b}
+    for s in range(1950, 1960):
+        assert fa[("AAA", s)] is not None and fa[("AAA", s)] == fb[("AAA", s)]
+    assert fa[("AAA", 1975)] != fb[("AAA", 1975)]
+    # nothing had ended anywhere before 1910, so there is nothing to correct with
+    assert all(fa[("AAA", s)] is None for s in range(1890, 1910))
+    # the map keeps the order: more spending never raises the corrected rating
+    assert all(np.all(np.diff(v) <= 0) for v in fa.values() if v)
+
+
+def test_report_keeps_the_wider_interval_and_counts_calendar_periods():
+    rng = np.random.default_rng(4)
+    rows = fake_rows()
+    build.add_corrected(rows, 20)
+    for r in rows:
+        for m in ("bb", "hist", "ml", "base"):
+            r["f"][m] = [int(v) for v in np.sort(rng.integers(0, 101, len(build.WG_PCT)))[::-1]]
+    rep = build.brier_table(rows, 20, np.random.default_rng(0))
+    test = [r for r in rows if r["a"] and "fix" in r["f"]]
+    assert rep["n"] == len(test)
+    assert rep["calendar_periods"] == core.non_overlapping([r["s"] for r in test], 20) == 3
+    assert rep["non_overlapping"] == 4 * 3
+    v = rep["vs_base"]["fix"]
+    for i in range(len(build.WG_PCT)):
+        assert v["lo"][i] == min(v["country"]["lo"][i], v["era"]["lo"][i])
+        assert v["hi"][i] == max(v["country"]["hi"][i], v["era"]["hi"][i])
+        want = "better" if v["hi"][i] < 0 else "worse" if v["lo"][i] > 0 else "cannot tell"
+        assert v["verdict"][i] == want
+
+
 PLAN = os.path.join(build.OUT, "plan_60_30.json")
 
 
