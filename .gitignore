@@ -30,3 +30,4 @@ docs/DEV_TEMPLATE.md
 docs/facts.json
 site/dist/
 .pytest_cache/
+docs/build.json
