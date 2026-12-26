@@ -8,16 +8,18 @@ Open it: https://anudeepb.tech/hackathon/ai-in-finance (no sign-in, works on a p
 
 This is a teaching tool. It is not advice and it cannot say whether any plan will work.
 
-![The page prints one mark for every past start year and country the standard method rated about the same. Blue ones ran out of money](docs/media/tape.gif)
+![The page prints one mark per past start year and country that the standard method rated about the same and all six methods could score. Blue ones ran out of money](docs/media/tape.gif)
 
-The page opens on a 30 year plan: 60/40 stocks and bonds, 4.5% spending. The standard method said 88%, and it happened 74%. Those 104 marks are only 3 separate 30 year stretches, so the page says it cannot tell if 88% was wrong. For 15 years at the same 4.5% spending the method said 100% and 90% lasted. Its ratings allowed for about 10 of 1,039 to run out, and 99 did. Every number and range is under Results.
+The page opens on a 30 year plan: 60/40 stocks and bonds, 4.5% spending. The standard method said 88%, and it happened 74%. Those 104 marks are only 3 separate 30 year stretches, so the page says it cannot tell if 88% was wrong. For 15 years at the same 4.5% spending the method said 100% and 90% lasted. Its ratings allowed for about 10 of 1,039 to run out, and 99 did.
+
+The tape keeps only the starts all six methods could score, so most early starts are left out. The page counts every start the standard method rated right beside it. That matters most at 20 years: 95% lasted on the tape, 82% on the fuller count, and the verdict moves from "cannot tell" to "too hopeful". Every number and range is under Results.
 
 Each mark is one example plan replayed on the real returns that followed one start year in one country. No person is behind a mark. The method tested is the standard random-draw method, fitted to each country's own past returns. No commercial calculator was tested.
 
 ## What runs today
 
 Pick an example plan: yearly spending, a stock and bond mix, and a length of 10, 15, 20 or 30 years.
-One button moves spending until the standard method reads about 90%. The first screen then says what it said and what happened, over a grid of every past start year and country where the method rated the plan within 5 points of that number. Each square is colored by whether the money lasted. When the tape is out, the same button offers the same plan for 15 years.
+One button moves spending until the standard method reads about 90%. The first screen then says what it said and what happened, over a grid of past start years and countries where the method rated the plan within 5 points of that number and all six methods could score it. Each square is colored by whether the money lasted. When the tape is out, the same button offers the same plan for 15 years.
 
 The plan is rated six ways. The first four have a card on the page. All six are in the score table.
 
@@ -43,10 +45,11 @@ Where to read each part:
 
 How the page counts:
 
-- Test set: finished retirements that all six methods scored. The cards, the grid, the table and the numbers below all use it.
+- Test set: finished retirements that all six methods scored. The cards, the grid and the score table use it. The learned model and the correction need finished retirements to train on, so this leaves out most early starts.
+- Every start: finished retirements the standard method rated, whether or not the others could. The page prints this count under the tape, and on the first screen when it gives another verdict.
 - Periods are counted two ways. Separate calendar periods: put all starts in all countries together, take one, skip the next years of the plan, repeat. Periods counted within each country: the same count done country by country and added up. Countries share the same years, so the second count overstates the sample.
 - Interval: 95%, from resampling whole countries and then whole eras. The wider of the two is shown. With fewer than 3 countries the page says "too few to say" and shows no interval.
-- Verdict: "too hopeful" when the whole interval is below the average rating, "too gloomy" when it is above, "cannot tell" otherwise.
+- Verdict: "too hopeful" when the whole interval is below the average rating, "too gloomy" when it is above, "cannot tell" otherwise. It uses the exact numbers, and the page prints extra decimals when rounding would hide the reason.
 
 ## Run it
 
@@ -77,7 +80,7 @@ Other commands:
 
 ```
 make spike                        # count usable years and non-overlapping periods per country
-make test                         # 12 Python tests, 9 JavaScript tests
+make test                         # 12 Python tests, 12 JavaScript tests
 sh scripts/facts.sh               # write every claimed number to docs/facts.json and into the Results list below
 node scripts/findings.mjs         # verdict tally per length and hit rates near 90% for other plans
 .venv/bin/python scripts/recount.py   # second count of the 30 year and 15 year numbers, by country, replayed from the raw file
@@ -100,29 +103,34 @@ Every line in this list is written by `sh scripts/facts.sh`, which counts from `
 - Test set for the 60/40 mix, 30 years: 916 finished retirements starting 1930 to 1991 in 16 countries, each scored by all six methods. That is 3 separate calendar periods. It is 42 periods when counted within each country, but countries share the same years.
 - At 4% spending the standard method rated 157 of those retirements between 85% and 95%, 90.7% on average. The money lasted in 132 of them, 84.1% (interval 46.6% to 100.0%, the wider of the country and era intervals; 8 countries, 3 separate calendar periods). Verdict: cannot tell, the interval holds the average rating, so the data cannot say the method was wrong.
 - Brier score for the same plan (0 is perfect, lower is better): standard method 0.217, corrected standard method 0.366, block bootstrap 0.207, plain history 0.239, learned model 0.276, pooled base rate 0.212. Against the base rate, on the wider interval: standard method cannot tell, corrected worse, block bootstrap cannot tell, plain history cannot tell, learned model worse.
-- Before and after: across all 25 spending rates on the test set, the standard method's ratings sat 9.0 points from what happened on average. After the correction learned from earlier retirements in other countries, they sat 28.2 points away. The correction made it worse.
+- Before and after: across all 25 spending rates on the test set, with the ratings sorted into five groups (0 to 20%, 20 to 40% and so on), the standard method's ratings sat 9.0 points from what happened on average. After the correction learned from earlier retirements in other countries, they sat 28.2 points away. The correction made it worse.
 - The 4% plan with a 60/40 mix, every 30 year retirement in the raw file: it lasted in 116 of 120 United States retirements (97%) and in 991 of 1468 (68%) in the other 15 countries.
 - Over all 300 cases (3 mixes, 4 lengths, 25 spending rates), the standard method beat the pooled base rate in 0, was worse in 43, and the data cannot tell in 257.
 - Over all 300 cases (3 mixes, 4 lengths, 25 spending rates), the learned model beat the pooled base rate in 3, was worse in 103, and the data cannot tell in 194.
 - Over all 300 cases (3 mixes, 4 lengths, 25 spending rates), the corrected standard method beat the pooled base rate in 10, was worse in 157, and the data cannot tell in 133.
-- The plan the page opens on (60/40 mix, 4.5% spending, rated today for the United States), at 10 years: the standard method said 100%. It rated 1478 test set retirements within 5 points of that, 99.5% on average, and the money lasted in 1436, 97% (range 95% to 99%, 16 countries, 11 separate calendar periods). Verdict: too hopeful.
-- The plan the page opens on (60/40 mix, 4.5% spending, rated today for the United States), at 15 years: the standard method said 100%. It rated 1039 test set retirements within 5 points of that, 99.1% on average, and the money lasted in 940, 90% (range 81% to 96%, 16 countries, 7 separate calendar periods). Verdict: too hopeful.
-- The plan the page opens on (60/40 mix, 4.5% spending, rated today for the United States), at 20 years: the standard method said 98%. It rated 447 test set retirements within 5 points of that, 96.3% on average, and the money lasted in 423, 95% (range 88% to 98%, 13 countries, 5 separate calendar periods). Verdict: cannot tell.
-- The plan the page opens on (60/40 mix, 4.5% spending, rated today for the United States), at 30 years: the standard method said 88%. It rated 104 test set retirements within 5 points of that, 86.5% on average, and the money lasted in 77, 74% (range 53% to 100%, 3 countries, 3 separate calendar periods). Verdict: cannot tell.
+- The plan the page opens on (60/40 mix, 4.5% spending, rated for a 2021 start in the United States), at 10 years: the standard method said 100%. It rated 1478 test set retirements within 5 points of that, 99.5% on average, and the money lasted in 1436, 97% (range 95% to 99%, 16 countries, 11 separate calendar periods). Verdict: too hopeful.
+- The plan the page opens on (60/40 mix, 4.5% spending, rated for a 2021 start in the United States), at 15 years: the standard method said 100%. It rated 1039 test set retirements within 5 points of that, 99.1% on average, and the money lasted in 940, 90% (range 81% to 96%, 16 countries, 7 separate calendar periods). Verdict: too hopeful.
+- The plan the page opens on (60/40 mix, 4.5% spending, rated for a 2021 start in the United States), at 20 years: the standard method said 98%. It rated 447 test set retirements within 5 points of that, 96.3% on average, and the money lasted in 423, 95% (range 88% to 98%, 13 countries, 5 separate calendar periods). Verdict: cannot tell.
+- The plan the page opens on (60/40 mix, 4.5% spending, rated for a 2021 start in the United States), at 30 years: the standard method said 88%. It rated 104 test set retirements within 5 points of that, 86.5% on average, and the money lasted in 77, 74% (range 53% to 100%, 3 countries, 3 separate calendar periods). Verdict: cannot tell.
 - Of those 1039 retirements at 15 years, 99 ran out. The ratings allowed for about 10. 73 of the 99 ran through a world war. Among the 709 that did not, 26 ran out where the ratings allowed for about 7, and the range for the share that lasted, 91% to 100%, holds their average rating. All 99 came from 9 of the 16 countries. In the United States 0 of 97 ran out.
 - Of those 1478 retirements at 10 years, 42 ran out. The ratings allowed for about 7. 20 of the 42 ran through a world war. In the United States 0 of 102 ran out.
-- The verdicts above use marks rated within 5 points of today's rating. With the band at 3, 5 and 10 points: 10 years too hopeful, too hopeful, too hopeful; 15 years too hopeful, too hopeful, too hopeful; 20 years cannot tell, cannot tell, cannot tell; 30 years cannot tell, cannot tell, cannot tell.
-- For the United States forecast for 2021 on the 60/40, 30 year plan, the learned model trained on 1453 finished retirements from the other 15 countries. Of the 657 30 year retirements in the raw file that had ended by 1960, 530 ran through a world war.
+- Those counts use the test set, the starts all six methods could score. That leaves out most early starts, because the learned model and the correction need finished retirements to train on. Counting every start the standard method rated within 5 points, for the same plan: 10 years, 1608 of 1650 lasted, 97% (range 95% to 99%, 16 countries), too hopeful; 15 years, 1109 of 1211 lasted, 92% (range 85% to 97%, 16 countries), too hopeful; 20 years, 566 of 689 lasted, 82% (range 68% to 95%, 15 countries), too hopeful; 30 years, 114 of 169 lasted, 67% (range 39% to 88%, 10 countries), cannot tell. At 20 years, 111 of the 123 that ran out ran through a world war.
+- Over the 300 United States plans on the page (3 mixes, 4 lengths, 25 spending rates), the two counts give a different verdict in 102: 84 go from cannot tell to too hopeful, 12 go from too hopeful to cannot tell, 6 go from too few to say to too hopeful.
+- The page cuts history into eras starting at 1870. With the cut moved to every other possible year, the tape's verdict stays the same in 10 of 10 cuts at 10 years (too hopeful); 15 of 15 cuts at 15 years (too hopeful); 20 of 20 cuts at 20 years (cannot tell); 23 of 30 cuts at 30 years (cannot tell).
+- One year is capped: German bonds in 1923, at a loss of 99.99%. The size of that cap matters for Germany's later ratings. For the 40/60, 10 years, 4.5% spending plan starting in 2021, the standard method says 91% with it and 96% with a cap of 99%.
+- The verdicts for the test set use marks rated within 5 points of the plan's own rating. With the band at 3, 5 and 10 points: 10 years too hopeful, too hopeful, too hopeful; 15 years too hopeful, too hopeful, too hopeful; 20 years cannot tell, cannot tell, cannot tell; 30 years cannot tell, cannot tell, cannot tell.
+- For the United States forecast for 2021 on the 60/40, 30 year plan, the learned model trained on 1453 finished retirements from the other 15 countries. Of the 657 30 year retirements in the raw file that had ended by 1960, 530 ran through a world war, 108 of them through both.
 <!-- facts:end -->
 
 What these say, in plain words:
 
 - At 10 and 15 years the standard method was too hopeful. It said 100%, and more plans ran out than its ratings allowed for. At 15 years most of those ran through a world war (73 of 99). At 10 years 20 of 42 did. None were in the United States at either length.
-- Moving the band from 5 points to 3 or 10 does not change any of the four verdicts for this plan. The five year block and the era cut are fixed in the build, and I did not test other values.
+- The tape is the kinder count. Over every start the standard method rated, the 20 year plan goes from "cannot tell" to "too hopeful", and 84 of the 300 United States plans on the page do the same. The 10, 15 and 30 year verdicts for this plan stay as they are. Most of the extra misses at 20 years ran through a world war.
+- Moving the band from 5 points to 3 or 10 does not change any of the four verdicts for this plan. Moving the year the eras are cut changes nothing at 10, 15 or 20 years. At 30 years, 7 of the 30 possible cuts say "too hopeful". I did not test other lengths for the five year block.
 - At 30 years the data cannot show that a "90%" from the standard method was wrong. It also cannot show it was right. Three separate calendar periods is a very small sample.
 - No method beat the pooled base rate with any consistency. For each start year the base rate is the share of all retirements, in every country, that had already finished and paid for the plan. It knows nothing about the country or about market conditions.
 - The learned model lost to that base rate far more often than it won (3 better, 103 worse of 300). It can only learn from retirements that had ended, and of the 30 year ones that had ended by 1960, 530 of 657 ran through a world war. I think that is the reason, but I did not test it on its own. Read the model as a tested idea that did not work.
-- I built a correction for the standard method and it made the ratings worse. The correction could only learn from retirements that had ended, and until 1960 those mostly ran through two world wars. I report it as a failed fix, not an improvement.
+- I built a correction for the standard method and it made the ratings worse. The correction could only learn from retirements that had ended, and of the 30 year ones that had ended by 1960, 530 of 657 ran through at least one world war. I report it as a failed fix, not an improvement.
 - The United States is the usual source for the "4% rule". The other countries in the same file did much worse on the same plan.
 
 ## Limits and risks
@@ -134,11 +142,20 @@ What these say, in plain words:
 - The corrected method and the learned model are both worse than the base rate for the 30 year, 4% plan. Neither should be read as a better forecast.
 - The near 90% line is for one plan shape. Other mixes, lengths and countries give other numbers, and some never read 90% at any spending rate from 2% to 8%.
 - Each plan holds its own country's stocks and bonds in local currency, rebalanced yearly, with spending fixed after inflation. No taxes, fees, pensions or spending changes.
-- Records end in 2020.
+- Records end in 2020. The plan on the page is rated for a 2021 start.
+- German bonds lost almost everything in 1923. The build caps that loss at 99.99%, and the size of the cap moves Germany's later ratings.
 - No commercial calculator was tested. Real ones use their own return forecasts, so their numbers can differ from this method's.
 - A "retirement" here is an example plan replayed on real returns. It is not a person or a household.
 - The hit rate line and the calibration dots are computed in the browser from the built files. The Brier table is computed in Python. `scripts/facts.py` repeats the browser's count in Python and gets the same numbers.
 - What to verify before relying on any calculator: which return assumptions it uses, and how its percentages held up in the past.
+
+## Earlier work
+
+- Derek Tharp and Justin Fitzpatrick ([Kitces.com, 2023](https://www.kitces.com/blog/monte-carlo-models-simulation-forecast-error-brier-score-retirement-planning/)) scored planning methods on forecasts from 1951 to 2002 with the Brier score, and found the standard one overconfident above 50%. This project runs the same kind of test.
+- Wade Pfau ([2010](https://ideas.repec.org/p/ngi/dpaper/10-12.html)) tested the 4% rule in 17 developed countries and called it "surprisingly risky" outside the United States. My count of the 4% plan repeats that finding on another data set.
+- Anarkulova, Cederburg, O'Doherty and Sias ([2025](https://resolve.cambridge.org/core/journals/journal-of-pension-economics-and-finance/article/safe-withdrawal-rate-evidence-from-a-broad-sample-of-developed-markets/5D6C1EBBAFE135FC27D236C9F46E677F)) studied withdrawal rates in 38 developed countries, more than the 16 here.
+
+What this adds: a version anyone can click and rerun, with the number of separate stretches of history printed beside each result.
 
 ## Attribution
 

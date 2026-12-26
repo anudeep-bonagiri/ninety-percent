@@ -10,6 +10,8 @@
 //   rated-avg         average rating of the squares shown, "86.4%"
 //   interval          "51% to 92%", the wider of the country and era intervals. Absent under 3 countries
 //   verdict           one line: "too hopeful", "too gloomy", "cannot tell" or "too few to say"
+//   every-start       the same count over every start the standard method rated, also those the other methods could not score
+//   every-verdict     on the first screen, only when that count gives another verdict than the tape
 //   square            one per past retirement in the test set rated within 5 points of `said`. data-ok="1" or "0"
 //   periods-country   periods counted within each country
 //   periods-calendar  separate calendar periods, all countries together

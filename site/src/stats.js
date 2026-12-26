@@ -1,7 +1,8 @@
 // The counts the page runs in the browser. Plain functions so node can test them.
 // A row is one retirement: {c: country, s: start year, a: sustainable rates in percent or null, f: {method: odds 0..100 per spending rate}}
 // Counting rules (docs/DECISIONS.md, 2026-12-25):
-// - Test set: finished retirements that every method scored. Everything on the page uses it.
+// - Test set: finished retirements that every method scored. The tape, the cards and the scores use it.
+// - Every start: finished retirements the standard method rated, whether or not the others could. Shown beside the tape.
 // - Interval: resample whole countries, then whole eras, and show the wider. Under 3 countries: none.
 // - Periods: counted within each country, and as separate calendar periods with all countries together.
 
@@ -22,6 +23,12 @@ export function lasted(a, w) {
 export function testSet(rows, methods) {
   const used = methods.filter((m) => rows.some((r) => r.f[m]));
   return rows.filter((r) => r.a && used.every((m) => r.f[m]));
+}
+
+// Finished retirements this method rated, whether or not the other methods could. The learned parts need years of
+// finished retirements to train on, so the test set leaves out most early starts. This does not.
+export function ratedBy(rows, method) {
+  return rows.filter((r) => r.a && r.f[method]);
 }
 
 // Retirements this method rated within `band` points of p for this spending rate.
@@ -118,6 +125,30 @@ export function verdictOf(lo, hi, avg) {
   if (hi < avg) return "too hopeful";
   if (lo > avg) return "too gloomy";
   return "cannot tell";
+}
+
+// A share in percent as text. Never 100 when any ran out, never 0 when any lasted.
+export function shareText(hits, n) {
+  const p = (100 * hits) / n;
+  if (hits < n && Math.round(p) === 100) return (Math.floor(Math.min(p, 99.9) * 10) / 10).toFixed(1);
+  if (hits > 0 && Math.round(p) === 0) return (Math.ceil(Math.max(p, 0.1) * 10) / 10).toFixed(1);
+  return String(Math.round(p));
+}
+
+// The verdict from the exact numbers, and the range and average as text with just enough decimals
+// that a reader who compares the printed numbers gets the same verdict.
+export function printed(s) {
+  const avg = s.avg.toFixed(1);
+  if (s.lo === null) return { lo: null, hi: null, avg, verdict: verdictOf(null, null, s.avg) };
+  const [lo, hi] = [s.lo * 100, s.hi * 100];
+  const verdict = verdictOf(lo, hi, s.avg);
+  const honest = (x, t) => (x === 100) === (Number(t) === 100) && (x === 0) === (Number(t) === 0);
+  let out;
+  for (let d = 0; d <= 3; d++) {
+    out = { lo: lo.toFixed(d), hi: hi.toFixed(d), avg: s.avg.toFixed(Math.max(1, d)), verdict };
+    if (verdictOf(+out.lo, +out.hi, +out.avg) === verdict && honest(lo, out.lo) && honest(hi, out.hi)) break;
+  }
+  return out;
 }
 
 // The spending rate where the method reads closest to the target. On a tie, the one at or under the target.

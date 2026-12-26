@@ -1,6 +1,6 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import Scene from "./Scene.jsx";
-import { testSet, ratedNear, summarize, calibration, lasted, yearsFunded, verdictOf, closestTo } from "./stats.js";
+import { testSet, ratedBy, ratedNear, summarize, calibration, lasted, yearsFunded, shareText, printed, closestTo } from "./stats.js";
 
 // One cell of the score table. No interval is drawn when there are too few countries to make one.
 const versus = (v, wi) => (v.lo ? `${v.verdict[wi]} (${v.lo[wi].toFixed(3)} to ${v.hi[wi].toFixed(3)})` : v.verdict[wi]);
@@ -105,7 +105,7 @@ function verdictLine(verdict, shown, said, sum, horizon) {
   }
   if (verdict === "too hopeful") return `Too hopeful: even the top of the range is under their average rating, ${shown.avg}%.`;
   if (verdict === "too gloomy") return `Too gloomy: even the bottom of the range is over their average rating, ${shown.avg}%.`;
-  if (shown.lo <= said && said <= shown.hi) return `${few} Cannot tell if ${said}% was wrong.`;
+  if (sum.lo * 100 <= said && said <= sum.hi * 100) return `${few} Cannot tell if ${said}% was wrong.`;
   return `Cannot tell: the range includes their average rating, ${shown.avg}%.`;
 }
 
@@ -125,7 +125,7 @@ export default function App() {
   const m = meta.data;
   const rows = plan.data?.rows;
 
-  // Every count on the page uses the same test set: finished retirements that all methods scored.
+  // The tape, the cards and the scores use one test set: finished retirements that all methods scored.
   const set = useMemo(() => (m && rows ? testSet(rows, m.methods) : null), [m, rows]);
   const today = useMemo(() => (m && rows ? rows.find((r) => r.c === country && r.s === m.last_year + 1) : null), [m, rows, country]);
   const w = chosen ?? (m ? (today?.f.mc ? m.wgrid[closestTo(today.f.mc, 90)] : 4) : 4);
@@ -138,6 +138,14 @@ export default function App() {
     const near = p === undefined ? [] : ratedNear(set, "mc", wi, p, BAND).sort((a, b) => a.s - b.s || a.c.localeCompare(b.c));
     return { p, near, sum: summarize(near, w, horizon, (r) => r.f.mc[wi]) };
   }, [set, today, wi, w, horizon]);
+  // The same count over every start the standard method rated, also the ones the other methods could not score.
+  const every = useMemo(() => {
+    const p = today?.f.mc?.[wi];
+    if (!rows || p === undefined) return null;
+    const near = ratedNear(ratedBy(rows, "mc"), "mc", wi, p, BAND).sort((a, b) => a.s - b.s || a.c.localeCompare(b.c));
+    const s = summarize(near, w, horizon, (r) => r.f.mc[wi]);
+    return s.n ? { ...s, ...printed(s), happened: shareText(s.hits, s.n) } : null;
+  }, [rows, today, wi, w, horizon]);
   const marks = useMemo(() => (std && m ? std.near.map((r) => {
     const ok = lasted(r.a, w);
     const short = horizon - yearsFunded(r.a, w);
@@ -167,14 +175,11 @@ export default function App() {
   const rep = report.data?.[`${mixKey}_${horizon}`];
   const now = m.countries[country].now;
   const sum = std?.sum;
-  // The verdict uses the numbers as printed, so the line a reader sees is the line that was compared.
-  const shown = sum?.n ? {
-    happened: Math.round(sum.rate * 100),
-    avg: sum.avg.toFixed(1),
-    lo: sum.lo === null ? null : Math.round(sum.lo * 100),
-    hi: sum.hi === null ? null : Math.round(sum.hi * 100),
-  } : null;
-  const verdict = shown ? verdictOf(shown.lo, shown.hi, parseFloat(shown.avg)) : null;
+  // The verdict comes from the exact numbers. The printed ones carry enough decimals to give the same verdict.
+  const shown = sum?.n ? { ...printed(sum), happened: shareText(sum.hits, sum.n) } : null;
+  const verdict = shown ? shown.verdict : null;
+  // When the fuller count reads differently from the tape, the first screen says so.
+  const differs = every && every.lo !== null && every.verdict !== verdict;
   // The main button always goes to the spending level where the standard method reads closest to 90%.
   const w90 = today?.f.mc ? m.wgrid[closestTo(today.f.mc, 90)] : null;
   const said = std?.p;
@@ -184,6 +189,7 @@ export default function App() {
   };
   // Once the tape is out, the main button offers the next thing to try: the same plan and spending, for 15 years.
   const NEXT = 15;
+  const NEXT_LABEL = "Same plan, 15 years";
   const offerNext = done && w === w90 && horizon !== NEXT && m.horizons.includes(NEXT);
   const samePlanShorter = () => { setChosen(w); setHorizon(NEXT); };
   // Some plans never read 90% at any spending rate on the slider. Say so instead of leaving a 98% unexplained.
@@ -208,14 +214,15 @@ export default function App() {
               {never90 && <span data-testid="never-90">{`This plan never reads 90% between ${m.wgrid[0]}% and ${m.wgrid[m.wgrid.length - 1]}% spending. Closest is ${said}%. `}</span>}
               {!shown ? `No past retirement was rated within ${BAND} points of ${said}%.`
                 : verdict === "too few to say" ? `Too few to say: these come from ${sum.countries} ${sum.countries === 1 ? "country" : "countries"}.` : verdictLine(verdict, shown, said, sum, horizon)}
+              {differs && <span data-testid="every-verdict">{` Counting all ${every.n} starts it rated near ${said}%, ${every.happened}% lasted: ${every.verdict}.`}</span>}
             </p>
           )}
           {std && said !== undefined && (
             <p className="plan" data-testid="plan-line">
               <span className="narrow">{`${mixKey}/${100 - mixKey} stocks/bonds, ${horizon} years, ${place}. Each mark replays real returns.`}</span>
               <span className="wide">
-                {`The plan: ${mixKey}/${100 - mixKey} stocks and bonds for ${horizon} years, rated today for ${place} by the standard random-draw method. `}
-                {starts && `The ${sum.n} past retirement${sum.n === 1 ? "" : "s"} it rated near ${said}% started ${starts[0]} to ${starts[1]} in ${lands}. `}
+                {`The plan: ${mixKey}/${100 - mixKey} stocks and bonds for ${horizon} years, rated for a ${m.last_year + 1} start in ${place} by the standard random-draw method. `}
+                {starts && `The ${sum.n} past retirement${sum.n === 1 ? "" : "s"} on the tape started ${starts[0]} to ${starts[1]} in ${lands}. `}
                 Each mark is this plan replayed on real returns from one start year. Blue ran out.{" "}
                 Data: Jordà-Schularick-Taylor Macrohistory Database.
               </span>
@@ -232,7 +239,7 @@ export default function App() {
             <span id="spend-note" className="sr">Moving this changes the rating in the machine's window and the marks on the tape.</span>
           </label>
           <button className="main" data-testid="main-button" onClick={offerNext ? samePlanShorter : pullTape} disabled={!today?.f.mc}>
-            {w90 !== null && w !== w90 ? "Back to about 90%" : offerNext ? `Same plan, ${NEXT} years` : done ? "Print it again" : marks.length ? `Print all ${marks.length}` : "Print the tape"}
+            {w90 !== null && w !== w90 ? "Back to about 90%" : offerNext ? NEXT_LABEL : done ? "Print it again" : marks.length ? `Print all ${marks.length}` : "Print the tape"}
           </button>
           <a className="planlink" href="#plan">Change the plan</a>
         </div>
@@ -240,13 +247,22 @@ export default function App() {
 
       {std && said !== undefined && shown && (
         <p className="count">
-          {`Of ${sum.n} past retirement${sum.n === 1 ? "" : "s"} rated within ${BAND} points of ${said}%, the money lasted in ${sum.hits}. `}
+          {`Of the ${sum.n} past retirement${sum.n === 1 ? "" : "s"} on the tape, each rated within ${BAND} points of ${said}%, the money lasted in ${sum.hits}. `}
           {shown.lo !== null && shown.lo !== shown.hi && <>With so few separate stretches, the true share could be <span data-testid="interval">{`${shown.lo}% to ${shown.hi}%.`}</span>{" "}</>}
           {shown.lo !== null && shown.lo === shown.hi && <>Every country and every era gave the same result, so redrawing them cannot move the range: <span data-testid="interval">{`${shown.lo}% to ${shown.hi}%.`}</span> That is a limit of the method, not certainty.{" "}</>}
-          {shown.hi === 100 && shown.lo !== 100 && <span data-testid="why-100">The top is a real 100%, not a cap: the retirements come from only a few eras, and a redraw can pick only eras where every one lasted. </span>}
+          {sum.hi === 1 && sum.lo !== 1 && <span data-testid="why-100">The top is a real 100%, not a cap: the retirements come from only a few eras, and a redraw can pick only eras where every one lasted. </span>}
           {"They were rated "}<span data-testid="rated-avg">{`${shown.avg}%`}</span>{" on average. They cover "}
           <span data-testid="periods-calendar">{`${sum.calendar} separate calendar period${sum.calendar === 1 ? "" : "s"},`}</span>{" "}
           <span data-testid="periods-country">{`${sum.within} counted within each country.`}</span>
+        </p>
+      )}
+      {every && said !== undefined && (
+        <p className="count" data-testid="every-start">
+          {every.n === (sum?.n ?? 0) ? `That is every past start the standard method rated within ${BAND} points of ${said}%.` : <>
+            The tape keeps only the starts all six methods could score, so every method is judged on the same cases. That leaves out most early starts.{" "}
+            {`Counting every start the standard method rated within ${BAND} points of ${said}%, the money lasted in ${every.hits} of ${every.n}, ${every.happened}%`}
+            {every.lo === null ? `, from ${every.countries} ${every.countries === 1 ? "country" : "countries"}: too few to say.` : ` (could be ${every.lo}% to ${every.hi}%, ${every.countries} countries, average rating ${every.avg}%). Verdict on that count: ${every.verdict}.`}
+          </>}
         </p>
       )}
 
@@ -268,14 +284,14 @@ export default function App() {
         <details>
           <summary>How to read each mark and the range</summary>
           <p>
-            {said !== undefined && <>Today the standard method gives this example plan {said}%, using only {m.countries[country].name}'s records up to {m.last_year}. </>}
-            Each mark is the same plan replayed on the real returns that followed one start year in one country. No person is behind a mark. The tape holds every start year and country that the same method, using only data from before that start year, rated within {BAND} points of that. A dark mark means the money lasted. A blue mark means it ran out. The legend counts the marks printed so far, and the stamp at the end is the share that lasted.
+            {said !== undefined && <>For a start in {m.last_year + 1}, the first year after the records end, the standard method gives this example plan {said}%, using only {m.countries[country].name}'s records up to {m.last_year}. </>}
+            Each mark is the same plan replayed on the real returns that followed one start year in one country. No person is behind a mark. The tape holds the start years and countries that the same method, using only data from before that start year, rated within {BAND} points of that, and that all six methods could score. A dark mark means the money lasted. A blue mark means it ran out. The legend counts the marks printed so far, and the stamp at the end is the share that lasted.
             {sum?.n > 0 && sum.yearsShort !== null && <> <span data-testid="years-short">The ones that ran out did so {sum.yearsShort.toFixed(1)} years early on average.</span></>}
             {" "}Tap a mark to read its country and start year.
           </p>
           <p>
             The share that lasted is counted over every mark. "Could be" is a 95% range. It is made by drawing whole countries again, then whole eras of {horizon} years, and keeping the wider of the two, because years inside one country and one era move together.
-            The verdict compares that range with the average rating of the marks, not with today's rating. With fewer than 3 countries the page says "too few to say" and gives no range.
+            The verdict compares that range with the average rating of the marks, not with the plan's own rating. With fewer than 3 countries the page says "too few to say" and gives no range.
           </p>
         </details>
       </section>
@@ -324,7 +340,7 @@ export default function App() {
                   {c.p !== undefined && (
                     <p className="past">
                       {c.sum.n === 0 ? `It never rated a past retirement within ${BAND} points of ${c.p}%.`
-                        : `Past retirements it rated within ${BAND} points of ${c.p}%: the money lasted in ${c.sum.hits} of ${c.sum.n}, ${pc(c.sum.rate)}. ${c.sum.lo === null ? "Too few countries to give a range." : c.sum.lo === c.sum.hi ? `Every redraw of countries and eras gave ${pc(c.sum.lo)}. That is a limit of the method, not certainty.` : `Could be ${pc(c.sum.lo)} to ${pc(c.sum.hi)}.`}`}
+                        : `Past retirements it rated within ${BAND} points of ${c.p}%: the money lasted in ${c.sum.hits} of ${c.sum.n}, ${shareText(c.sum.hits, c.sum.n)}%. ${c.sum.lo === null ? "Too few countries to give a range." : c.sum.lo === c.sum.hi ? `Every redraw of countries and eras gave ${pc(c.sum.lo)}. That is a limit of the method, not certainty.` : `Could be ${pc(c.sum.lo)} to ${pc(c.sum.hi)}.`}`}
                     </p>
                   )}
                   <Dots bins={c.bins} />
@@ -377,6 +393,7 @@ export default function App() {
           <li>The file lists {m.countries_in_file} countries. {m.no_returns.join(" and ")} have no stock or bond returns in it, so {nCountries} are used. Records end in {m.last_year}.</li>
           <li>Some years are missing, mostly around wars: {Object.values(m.countries).filter((c) => c.gaps.length).map((c) => `${c.name} ${c.gaps[0]}${c.gaps.length > 1 ? " to " + c.gaps[c.gaps.length - 1] : ""}`).join(", ")}. A retirement that crosses a missing year is left out, which hides some of the worst periods.</li>
           <li>Each plan holds its own country's stocks and bonds in its own currency. No taxes, fees, pensions or changes in spending.</li>
+          <li>German bonds lost almost everything in 1923. The build caps that loss at 99.99%, and the size of the cap moves Germany's later ratings.</li>
           <li>With {nCountries} countries the intervals themselves are rough. Treat "cannot tell" as the normal answer.</li>
           <li>No commercial calculator was tested. Real ones use their own return forecasts, so their numbers can differ from this method's.</li>
           <li>Before relying on any calculator: check which return assumptions it uses, and ask how its percentages have held up in the past.</li>

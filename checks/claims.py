@@ -116,6 +116,21 @@ def main():
     if h["verdict"] != verdict or verdict not in h["sentence"]:
         fail(f"headline verdict '{verdict}', and that phrase inside the headline sentence", f"{h['verdict']}: {h['sentence']}")
 
+    # The plan the page opens on, both counts at every length, each retirement replayed from the raw file.
+    wo = wg.index(4.5)
+    for length in meta["horizons"]:
+        every = lib.load(f"plan_60_{length}.json")["rows"]
+        said = next(r["f"]["mc"][wo] for r in every if r["c"] == "USA" and r["s"] == meta["last_year"] + 1)
+        for name, pool in (("tape", lib.common(every, meta["methods"])), ("every_start", [r for r in every if r["a"] and "mc" in r["f"]])):
+            got = [r for r in pool if abs(r["f"]["mc"][wo] - said) <= 5]
+            ok = [float(paid(by[r["c"]].reindex(range(r["s"], r["s"] + length)).values, 0.045) == length) for r in got]
+            k = facts[name][str(length)]
+            if (k["n"], k["hits"], k["countries"]) != (len(got), int(sum(ok)), len({r["c"] for r in got})):
+                fail(f"{name} at {length} years: {int(sum(ok))} of {len(got)} lasted, replayed from the raw file", k)
+            _, _, wide = lib.both(got, ok, length)
+            near(k["lo"], 100 * wide[0], 4, f"{name} at {length} years, lo")
+            near(k["hi"], 100 * wide[1], 4, f"{name} at {length} years, hi")
+
     for m in ("mc", "fix", "base"):
         near(facts["brier"][m], report["60_30"]["brier"][m][wi], 0.0006, f"brier.{m}")
     before, after = lib.gap(test, "mc", wg), lib.gap(test, "fix", wg)

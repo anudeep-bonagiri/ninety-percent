@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { yearsFunded, lasted, testSet, ratedNear, calendarPeriods, countryPeriods, summarize, verdictOf, closestTo, calibration } from "./stats.js";
+import { yearsFunded, lasted, testSet, ratedBy, ratedNear, calendarPeriods, countryPeriods, summarize, verdictOf, shareText, printed, closestTo, calibration } from "./stats.js";
 
 const row = (c, s, a, mc) => ({ c, s, a, f: { mc: [mc] } });
 
@@ -18,6 +18,41 @@ test("the test set keeps finished rows that every method scored", () => {
     { c: "A", s: 1902, a: null, f: { mc: [90], ml: [80] } },
   ];
   assert.deepEqual(testSet(rows, ["mc", "ml", "never"]).map((r) => r.s), [1900]);
+});
+
+test("ratedBy keeps finished rows this method rated, also when another method could not", () => {
+  const rows = [
+    { c: "A", s: 1900, a: [5], f: { mc: [90] } },
+    { c: "A", s: 1901, a: [5], f: { mc: [90], ml: [80] } },
+    { c: "A", s: 1902, a: [5], f: { ml: [80] } },
+    { c: "A", s: 1903, a: null, f: { mc: [90] } },
+  ];
+  assert.deepEqual(ratedBy(rows, "mc").map((r) => r.s), [1900, 1901]);
+  assert.deepEqual(testSet(rows, ["mc", "ml"]).map((r) => r.s), [1901]);
+});
+
+test("a share never reads 100 when one ran out, or 0 when one lasted", () => {
+  assert.equal(shareText(299, 300), "99.6");
+  assert.equal(shareText(9999, 10000), "99.9");
+  assert.equal(shareText(300, 300), "100");
+  assert.equal(shareText(1, 300), "0.4");
+  assert.equal(shareText(0, 300), "0");
+  assert.equal(shareText(77, 104), "74");
+});
+
+test("the printed numbers always give the same verdict as the exact ones", () => {
+  // A top of 96.48 over an average of 96.35 is "cannot tell". Whole percents would read 96 under 96.4.
+  const near = printed({ lo: 0.8, hi: 0.9648, avg: 96.35 });
+  assert.equal(near.verdict, "cannot tell");
+  assert.ok(Number(near.hi) >= Number(near.avg));
+  assert.deepEqual(printed({ lo: 0.529, hi: 1, avg: 86.47 }), { lo: "53", hi: "100", avg: "86.5", verdict: "cannot tell" });
+  assert.equal(printed({ lo: 0.95, hi: 0.998, avg: 90 }).hi, "99.8"); // not a certain 100
+  assert.equal(printed({ lo: null, hi: null, avg: 90 }).verdict, "too few to say");
+  for (let i = 0; i < 2000; i++) {
+    const lo = (i * 37 % 1000) / 1000, hi = Math.min(1, lo + (i % 90) / 1000), avg = 100 * lo + ((i * 7) % 100) / 10;
+    const p = printed({ lo, hi, avg });
+    assert.equal(p.verdict, verdictOf(lo * 100, hi * 100, avg));
+  }
 });
 
 test("ratedNear keeps finished rows inside the band only", () => {

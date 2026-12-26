@@ -79,7 +79,29 @@ for (const [name, spot] of Object.entries(want)) {
   tried.push(`${name}: ${where}`);
 }
 
-// 5. Wording.
+// 5. The fuller count. Where it reads differently from the tape, the first screen says so. No "100%" when one ran out.
+async function goTo(mix, H, country, spend) {
+  await tid(page, `mix-${mix}`).click();
+  await tid(page, `length-${H}`).click();
+  await tid(page, 'country').selectOption(country);
+  await tid(page, 'spend').focus();
+  await page.keyboard.press('Home');
+  for (let i = 0; i < meta.wgrid.indexOf(spend); i++) await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(700);
+  return onScreen(page);
+}
+const rows20 = (await getJson('plan_60_20.json', fail)).rows;
+const twenty = await goTo(60, 20, 'USA', 4.5);
+const wi20 = meta.wgrid.indexOf(4.5);
+const all20 = rows20.filter((r) => r.a && r.f.mc && Math.abs(r.f.mc[wi20] - twenty.said) <= 5);
+const ok20 = all20.filter((r) => r.a[r.a.length - 1] >= 4.5 - 1e-9).length;
+const everyLine = (await tid(page, 'every-start').count()) ? await tid(page, 'every-start').innerText() : '';
+if (!everyLine.includes(`${ok20} of ${all20.length}`)) fail(`the count over every start, ${ok20} of ${all20.length}, on the 20 year plan`, `'${everyLine}'`);
+if (!(await tid(page, 'every-verdict').count())) fail('the first screen to say that the fuller count reads differently on the 20 year plan', 'nothing');
+const japan = await goTo(60, 20, 'JPN', 2.5);
+if (japan.red > 0 && japan.happened >= 100) fail('a share under 100% when a plan on the tape ran out', `${japan.red} ran out, happened ${japan.happened}%`);
+
+// 6. Wording.
 const text = await page.locator('body').innerText();
 const banned = text.match(/most calculators do|share no years|\u2014|\bsafe\b|you should/i);
 if (banned) fail("no 'most calculators do', 'share no years', 'safe', 'you should' or em dash on the page", `'${banned[0]}'`);
@@ -89,7 +111,7 @@ if (!/common method in retirement calculators/i.test(text) || !(await src.count(
 const gapLine = (await tid(page, 'gap-line').count()) ? await tid(page, 'gap-line').first().innerText() : '';
 if ((gapLine.match(/\d+%/g) || []).length < 2) fail('one line [data-testid=gap-line] that explains the gap between plain history and the standard method, with both numbers', `'${gapLine}'`);
 
-// 6. Slow data shows a loading line, then the answer. Missing data shows one plain line.
+// 7. Slow data shows a loading line, then the answer. Missing data shows one plain line.
 const slow = await ctx.newPage();
 await slow.route('**/data/plan_*', async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue(); });
 await slow.goto(BASE, { waitUntil: 'load' });
@@ -105,4 +127,4 @@ if (!/missing|could not load|not connected/i.test(downText) || /NaN|undefined/.t
   fail('one plain line and no numbers when the results files cannot load', `"${downText.replace(/\s+/g, ' ').slice(0, 80)}"`);
 
 await browser.close();
-console.log(`PASS edges: phone first screen ${screen.words} words with the answer and one main button; same answer twice; ${dots.length} dots, none with an interval under 3 countries; ${tried.join('; ') || 'no thin plan in the data'}; wording clean; slow and missing data handled`);
+console.log(`PASS edges: phone first screen ${screen.words} words with the answer and one main button; same answer twice; ${dots.length} dots, none with an interval under 3 countries; ${tried.join('; ') || 'no thin plan in the data'}; 20 years counts ${ok20} of ${all20.length} over every start; Japan 60_20 at 2.5% reads ${japan.happened}% with ${japan.red} out; wording clean; slow and missing data handled`);
