@@ -2,18 +2,22 @@
 
 For savers and students using retirement calculators: see how often a "90% chance" really came true.
 
+Why it matters: in a 2016 Corporate Insight study, more than ten public calculators gave one saver monthly incomes from $3,772 to $6,013 ([InvestmentNews](https://investmentnews.com/retirement-planning/retirement-calculators-show-dramatically-different-results/68105)).
+
 Open it: https://anudeepb.tech/hackathon/ai-in-finance (no sign-in, works on a phone)
 
 This is a teaching tool. It is not advice and it cannot say whether any plan will work.
 
-![The page prints one mark for every past retirement the standard method rated about the same. Blue ones ran out of money](docs/media/tape.gif)
+![The page prints one mark for every past start year and country the standard method rated about the same. Blue ones ran out of money](docs/media/tape.gif)
 
-At 15 years the standard method said 100% and 90% lasted. Its ratings allowed for about 10 of 1,039 retirements to run out, and 99 did. At 30 years there are only 3 separate stretches of history, so the page says "cannot tell". Every number and range is under Results.
+The page opens on a 30 year plan: 60/40 stocks and bonds, 4.5% spending. The standard method said 88%, and it happened 74%. Those 104 marks are only 3 separate 30 year stretches, so the page says it cannot tell if 88% was wrong. For 15 years at the same 4.5% spending the method said 100% and 90% lasted. Its ratings allowed for about 10 of 1,039 to run out, and 99 did. Every number and range is under Results.
+
+Each mark is one example plan replayed on the real returns that followed one start year in one country. No person is behind a mark. The method tested is the standard random-draw method, fitted to each country's own past returns. No commercial calculator was tested.
 
 ## What runs today
 
 Pick an example plan: yearly spending, a stock and bond mix, and a length of 10, 15, 20 or 30 years.
-One button moves spending until the standard method reads about 90%. The first screen then says what it said and what happened, over a grid of every real retirement the method rated within 5 points of that number. Each square is colored by whether the money lasted.
+One button moves spending until the standard method reads about 90%. The first screen then says what it said and what happened, over a grid of every past start year and country where the method rated the plan within 5 points of that number. Each square is colored by whether the money lasted. When the tape is out, the same button offers the same plan for 15 years.
 
 The plan is rated six ways. The first four have a card on the page. All six are in the score table.
 
@@ -21,7 +25,7 @@ The plan is rated six ways. The first four have a card on the page. All six are 
 2. **Block bootstrap.** Real past years replayed in runs of five.
 3. **Plain history.** The share of the country's own finished retirements that paid for the plan.
 4. **Learned model.** Gradient boosting with isotonic recalibration (scikit-learn). Inputs: spending rate, dividend yield, bond yield, five year inflation. It trains only on other countries and only on retirements that had ended before the forecast year. It is refit every ten years.
-5. **Constant base rate.** The share of all finished retirements on record, in every country, that paid for the plan. This is the reference every method is scored against.
+5. **Pooled base rate.** For each start year, the share of all retirements, in every country, that had already finished and paid for the plan. It changes as more retirements finish. This is the reference every method is scored against.
 6. **Corrected standard method.** The standard method's rating passed through an isotonic map from what it said to what happened. The map is fitted only on other countries and only on retirements that had ended by the start of the decade.
 
 Every forecast for a start year uses only data from before that year.
@@ -35,7 +39,7 @@ Where to read each part:
 | Learned model: gradient boosting, then isotonic recalibration | scikit-learn | [ninety/methods.py](ninety/methods.py) |
 | Corrected standard method and the Brier table | scikit-learn, NumPy | [ninety/build.py](ninety/build.py) |
 | The tape, its range and the verdict | JavaScript in the browser | [site/src/stats.js](site/src/stats.js) |
-| Tests that no method sees the future or its own country | pytest | [tests/test_core.py](tests/test_core.py) |
+| Tests that no method sees the future, and that the learned parts never see their own country | pytest | [tests/test_core.py](tests/test_core.py) |
 
 How the page counts:
 
@@ -46,17 +50,18 @@ How the page counts:
 
 ## Run it
 
-Needs Python 3.12 or newer, Node 24 and make. It was run on Python 3.12, 3.13 and 3.14 on macOS. If your `python3` is older, name a newer one: `make quick PYTHON=python3.13`. No API key. The only network use is pip installing the pinned packages in `requirements.txt`. If `data/JSTdatasetR6.xlsx` is missing, the build downloads it from the official link.
+Needs Python 3.12 or newer, Node 22 or newer and make. It was run on Python 3.12, 3.13 and 3.14 and Node 22 on macOS. If your `python3` is older, name a newer one: `make quick PYTHON=python3.13`. No API key. The only network use is pip installing the pinned packages in `requirements.txt`. If `data/JSTdatasetR6.xlsx` is missing, the build downloads it from the official link.
 
 ```
 make quick
 ```
 
-`make quick` takes about a minute. It does three things and stops:
+`make quick` takes about a minute. It does four things and stops:
 
 1. Installs the pinned Python packages into `.venv` in this folder.
 2. Rebuilds one plan shape (60/40 mix, 30 years, all six methods, 16 countries) from `data/JSTdatasetR6.xlsx` into `.quick/plan_60_30.json` and compares it with the committed `site/public/data/plan_60_30.json`. It prints "Equal to the committed file" or stops with an error and the rows that differ.
-3. Runs the tests.
+3. Recomputes the score table for that shape (Brier scores and their intervals) and compares it with the committed `site/public/data/report.json`. It prints "Score table equal to the committed file" or stops with an error.
+4. Runs the tests.
 
 To check another shape: `.venv/bin/python scripts/quick.py 80 20` (mix 40, 60 or 80; length 10, 15, 20 or 30).
 
@@ -72,11 +77,11 @@ Other commands:
 
 ```
 make spike                        # count usable years and non-overlapping periods per country
-make test                         # 11 Python tests, 9 JavaScript tests
+make test                         # 12 Python tests, 9 JavaScript tests
 sh scripts/facts.sh               # write every claimed number to docs/facts.json and into the Results list below
 node scripts/findings.mjs         # verdict tally per length and hit rates near 90% for other plans
 .venv/bin/python scripts/recount.py   # second count of the 30 year and 15 year numbers, by country, replayed from the raw file
-node scripts/lengths.mjs          # what the page says at each length, counted with the page's own code
+node scripts/lengths.mjs          # what the page says at each length, and the verdicts with the band at 3, 5 and 10 points, counted with the page's own code
 ```
 
 ## What the data holds
@@ -112,9 +117,11 @@ Every line in this list is written by `sh scripts/facts.sh`, which counts from `
 
 What these say, in plain words:
 
-- At 10 and 15 years the standard method was too hopeful. It said 100%, and more retirements ran out than its ratings allowed for. Most of those ran through a world war, and none were in the United States.
+- At 10 and 15 years the standard method was too hopeful. It said 100%, and more plans ran out than its ratings allowed for. At 15 years most of those ran through a world war (73 of 99). At 10 years 20 of 42 did. None were in the United States at either length.
+- Moving the band from 5 points to 3 or 10 does not change any of the four verdicts for this plan. The five year block and the era cut are fixed in the build, and I did not test other values.
 - At 30 years the data cannot show that a "90%" from the standard method was wrong. It also cannot show it was right. Three separate calendar periods is a very small sample.
-- No method beat the constant base rate with any consistency. The base rate knows nothing about the country or the year.
+- No method beat the pooled base rate with any consistency. For each start year the base rate is the share of all retirements, in every country, that had already finished and paid for the plan. It knows nothing about the country or about market conditions.
+- The learned model lost to that base rate far more often than it won (3 better, 103 worse of 300). It can only learn from retirements that had ended, and of the 30 year ones that had ended by 1960, 530 of 657 ran through a world war. I think that is the reason, but I did not test it on its own. Read the model as a tested idea that did not work.
 - I built a correction for the standard method and it made the ratings worse. The correction could only learn from retirements that had ended, and until 1960 those mostly ran through two world wars. I report it as a failed fix, not an improvement.
 - The United States is the usual source for the "4% rule". The other countries in the same file did much worse on the same plan.
 
@@ -128,6 +135,8 @@ What these say, in plain words:
 - The near 90% line is for one plan shape. Other mixes, lengths and countries give other numbers, and some never read 90% at any spending rate from 2% to 8%.
 - Each plan holds its own country's stocks and bonds in local currency, rebalanced yearly, with spending fixed after inflation. No taxes, fees, pensions or spending changes.
 - Records end in 2020.
+- No commercial calculator was tested. Real ones use their own return forecasts, so their numbers can differ from this method's.
+- A "retirement" here is an example plan replayed on real returns. It is not a person or a household.
 - The hit rate line and the calibration dots are computed in the browser from the built files. The Brier table is computed in Python. `scripts/facts.py` repeats the browser's count in Python and gets the same numbers.
 - What to verify before relying on any calculator: which return assumptions it uses, and how its percentages held up in the past.
 
@@ -135,6 +144,10 @@ What these say, in plain words:
 
 Data: Jordà-Schularick-Taylor Macrohistory Database, Release 6, https://www.macrohistory.net/database/, CC BY-NC-SA 4.0. See `data/LICENSE.md` for the citations. The files in `site/public/data/` are derived from it and carry the same license.
 
-Libraries: pandas, NumPy, scikit-learn, joblib, openpyxl, pytest, React, Vite.
+Libraries: pandas, NumPy, scikit-learn, joblib, threadpoolctl, openpyxl, pytest, React, Vite.
+
+Font: Familjen Grotesk, SIL Open Font License, via Fontsource.
+
+Sources for the two outside claims: the calculator study is reported by [InvestmentNews](https://investmentnews.com/retirement-planning/retirement-calculators-show-dramatically-different-results/68105) (June 24, 2016). "The most commonly used approach to forecasting in financial planning" is from [Kitces.com](https://www.kitces.com/blog/monte-carlo-models-simulation-forecast-error-brier-score-retirement-planning/).
 
 The code is under the MIT license, see [LICENSE](LICENSE). The data file and the results built from it are not: they stay under CC BY-NC-SA 4.0.

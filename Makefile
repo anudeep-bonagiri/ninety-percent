@@ -18,7 +18,7 @@ venv: .venv/ok
 	touch .venv/ok
 
 need-node:
-	@command -v node >/dev/null || { echo "This needs Node 24 for the JavaScript tests. node was not found. Install it from nodejs.org, then run the same command again."; exit 1; }
+	@command -v node >/dev/null || { echo "This needs Node 22 or newer for the JavaScript tests. node was not found. Install it from nodejs.org, then run the same command again."; exit 1; }
 
 spike: venv
 	$(PY) spike/spike.py
