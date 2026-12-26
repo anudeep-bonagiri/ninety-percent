@@ -4,7 +4,9 @@ Run: .venv/bin/python scripts/quick.py [mix_percent years]      default: 60 30
 
 It reads data/JSTdatasetR6.xlsx, runs all six methods for that one shape with the functions in
 ninety/ (the same ones `make build` uses), writes .quick/plan_<mix>_<years>.json, and exits 1 if any
-row differs from site/public/data/plan_<mix>_<years>.json. `make build` does the same for all 12 shapes.
+row differs from site/public/data/plan_<mix>_<years>.json. It then recomputes the score table for that
+shape (Brier scores and their intervals, build.brier_table with the build's seed) and exits 1 if it
+differs from site/public/data/report.json. `make build` does the same for all 12 shapes.
 """
 import json
 import os
@@ -106,6 +108,16 @@ def main(argv):
     done = sum(1 for r in rows if r["a"])
     print(f"quick: rebuilt {name} from data/JSTdatasetR6.xlsx in {secs:.0f} s. {len(rows)} rows "
           f"({done} finished retirements in {len(tables)} countries, six methods). Equal to the committed file.")
+    key = f"{pct}_{H}"
+    table = build.brier_table(new["rows"], H, np.random.default_rng(build.seed_for(key, H, "boot")))
+    table = json.loads(json.dumps(table))
+    was = json.load(open(os.path.join(build.OUT, "report.json")))[key]
+    if table != was:
+        diff = [k for k in table if table[k] != was.get(k)] if table and was else ["all"]
+        print(f"quick: DIFFERENT. The score table for {key} does not match report.json. Parts that differ: {diff}")
+        return 1
+    print(f"quick: score table for {key} recomputed from those rows ({table['n']} retirements, Brier scores and intervals "
+          f"for six methods at {len(build.WG_PCT)} spending rates). Score table equal to the committed file.")
     return 0
 
 
