@@ -1,4 +1,4 @@
-// edges: what a judge tries next. Phone 390 px wide, twice in a row, thin data, slow data, no data, wording.
+// edges: what a visitor tries next. Phone 390 px wide, twice in a row, thin data, slow data, no data, wording.
 // Run: BASE_URL=http://localhost:5173 node checks/edges.mjs     The data-testid names are listed in checks/lib.mjs.
 import { BASE, failer, getJson, launch, tid, common, recount, onScreen, compare } from './lib.mjs';
 

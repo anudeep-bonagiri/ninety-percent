@@ -3,6 +3,7 @@
 // What the page must offer (data-testid):
 //   answer            wraps the first-screen result. data-plan="60_30" data-country="USA" (the plan on screen)
 //   main-button       the one main button: moves spending to where the standard method reads closest to 90%
+//                     and prints the tape. Once the tape is all out it offers the same plan for 15 years
 //   spend             the spending slider, an <input type="range">, step 0.25
 //   said              today's rating by the standard method, "88%"
 //   happened          share of the squares where the money lasted, "74%"

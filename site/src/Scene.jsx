@@ -2,7 +2,7 @@ import React, { forwardRef, memo, useCallback, useEffect, useImperativeHandle, u
 
 // The adding machine and its tape. The paper runs from the machine off the right edge of the screen.
 // Pulling the paper to the right prints one column of marks at a time where it leaves the machine.
-// Every mark is one real past retirement from the results file: nothing here is drawn for show.
+// Every mark is one start year in one country from the results file, the plan replayed on its real returns: nothing here is drawn for show.
 
 const PAD = 6; // paper margin above and below the marks, px
 const MIN_PITCH = 6;
@@ -71,7 +71,7 @@ function Machine({ said, verdict, refs }) {
         </g>
       </svg>
       <div className="display" aria-live="polite">
-        <span className="whose">calculator's odds</span>
+        <span className="whose">standard method</span>
         {said === null ? <span className="wait">…</span> : <b data-testid="said">{`${said}%`}</b>}
       </div>
     </div>

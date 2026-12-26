@@ -13,6 +13,8 @@ const METHODS = [
 ];
 const BAND = 5;
 // Opened 2026-12-25. It calls traditional Monte Carlo "the most commonly used approach to forecasting in financial planning".
+// Opened 2026-12-26. InvestmentNews, June 24, 2016, reporting a Corporate Insight study.
+const NEED_SOURCE = "https://investmentnews.com/retirement-planning/retirement-calculators-show-dramatically-different-results/68105";
 const METHOD_SOURCE = "https://www.kitces.com/blog/monte-carlo-models-simulation-forecast-error-brier-score-retirement-planning/";
 
 // One line on why plain history and the standard method give different numbers for the same plan.
@@ -22,6 +24,15 @@ function gapLine(hist, mc) {
   if (hist === undefined) return "Plain history has no finished retirements to count for this plan here, so it gives no number to set beside the standard method.";
   if (hist === mc) return `Plain history and the standard method both say ${mc}% here, by different routes. ${why}`;
   return `Why plain history says ${hist}% and the standard method says ${mc}%: ${why.replace("History", "history")}`;
+}
+// Over every mix, length and spending rate in the score file: how often a method's Brier score beat the pooled base rate.
+function againstBase(report, method) {
+  const t = { better: 0, worse: 0, total: 0 };
+  for (const r of Object.values(report)) for (const v of r?.vs_base[method]?.verdict ?? []) {
+    t.total++;
+    if (v in t) t[v]++;
+  }
+  return t;
 }
 const pc = (x, d = 0) => (x * 100).toFixed(d) + "%";
 
@@ -140,7 +151,8 @@ export default function App() {
     if (!set || lateWi < 0) return null;
     const cards = METHODS.map((d) => {
       const p = today?.f[d.id]?.[lateWi];
-      const near = p === undefined ? [] : ratedNear(set, d.id, lateWi, p, BAND);
+      // Same order as the tape, so the standard card's range is the same redraw as the one over the tape.
+      const near = p === undefined ? [] : ratedNear(set, d.id, lateWi, p, BAND).sort((a, b) => a.s - b.s || a.c.localeCompare(b.c));
       return { ...d, p, bins: calibration(set, d.id, lateWi, lateW, horizon), near, sum: summarize(near, lateW, horizon, (r) => r.f[d.id][lateWi]) };
     });
     return { cards, base: today?.f.base?.[lateWi] };
@@ -165,11 +177,18 @@ export default function App() {
   const verdict = shown ? verdictOf(shown.lo, shown.hi, parseFloat(shown.avg)) : null;
   // The main button always goes to the spending level where the standard method reads closest to 90%.
   const w90 = today?.f.mc ? m.wgrid[closestTo(today.f.mc, 90)] : null;
+  const said = std?.p;
   const pullTape = () => {
     if (w90 !== null) setChosen(w90);
     scene.current?.pull();
   };
-  const said = std?.p;
+  // Once the tape is out, the main button offers the next thing to try: the same plan and spending, for 15 years.
+  const NEXT = 15;
+  const offerNext = done && w === w90 && horizon !== NEXT && m.horizons.includes(NEXT);
+  const samePlanShorter = () => { setChosen(w); setHorizon(NEXT); };
+  // Some plans never read 90% at any spending rate on the slider. Say so instead of leaving a 98% unexplained.
+  const never90 = w90 !== null && w === w90 && said !== undefined && Math.abs(said - 90) > BAND;
+  const mlBase = report.data ? againstBase(report.data, "ml") : null;
   const place = m.countries[country].name;
   const starts = std?.near.length ? [std.near[0].s, std.near[std.near.length - 1].s] : null;
   const lands = sum?.n ? `${sum.countries} ${sum.countries === 1 ? "country" : "countries"}` : "";
@@ -178,7 +197,7 @@ export default function App() {
     <main>
       <section className="hero" data-testid="answer" data-plan={`${mixKey}_${horizon}`} data-country={country}>
         <div className="top">
-          <p className="kicker"><b>Ninety Percent</b> checks a retirement calculator's "90% chance" against history.</p>
+          <p className="kicker"><b>Ninety Percent</b> checks the standard random-draw method<span className="wide">, the one behind many retirement calculators,</span> against history.</p>
           <h1 aria-live="polite">
             {!std ? "Loading this plan…" : said === undefined ? "No forecast for this plan in this country." : shown
               ? <>{`It said ${said}%. `}<span className="then">It happened <span data-testid="happened">{`${shown.happened}%.`}</span></span></>
@@ -186,16 +205,18 @@ export default function App() {
           </h1>
           {std && said !== undefined && (
             <p className="verdict" data-testid="verdict">
+              {never90 && <span data-testid="never-90">{`This plan never reads 90% between ${m.wgrid[0]}% and ${m.wgrid[m.wgrid.length - 1]}% spending. Closest is ${said}%. `}</span>}
               {!shown ? `No past retirement was rated within ${BAND} points of ${said}%.`
                 : verdict === "too few to say" ? `Too few to say: these come from ${sum.countries} ${sum.countries === 1 ? "country" : "countries"}.` : verdictLine(verdict, shown, said, sum, horizon)}
             </p>
           )}
           {std && said !== undefined && (
             <p className="plan" data-testid="plan-line">
-              <span className="narrow">{`${mixKey}/${100 - mixKey} stocks/bonds, ${horizon} years, ${place}.${starts ? ` ${lands} since ${starts[0]}.` : ""} Data: macrohistory.net`}</span>
+              <span className="narrow">{`${mixKey}/${100 - mixKey} stocks/bonds, ${horizon} years, ${place}. Each mark replays it on real returns.`}</span>
               <span className="wide">
                 {`The plan: ${mixKey}/${100 - mixKey} stocks and bonds for ${horizon} years, rated today for ${place} by the standard random-draw method. `}
                 {starts && `The ${sum.n} past retirement${sum.n === 1 ? "" : "s"} it rated near ${said}% started ${starts[0]} to ${starts[1]} in ${lands}. `}
+                Each mark is this plan replayed on real returns from one start year. Blue ran out.{" "}
                 Data: Jordà-Schularick-Taylor Macrohistory Database.
               </span>
             </p>
@@ -210,8 +231,8 @@ export default function App() {
             <span className="ends" aria-hidden="true"><i>{`${m.wgrid[0]}%`}</i><i>{`${m.wgrid[m.wgrid.length - 1]}%`}</i></span>
             <span id="spend-note" className="sr">Moving this changes the rating in the machine's window and the marks on the tape.</span>
           </label>
-          <button className="main" data-testid="main-button" onClick={pullTape} disabled={!today?.f.mc}>
-            {w90 !== null && w !== w90 ? "Back to about 90%" : done ? "Print it again" : marks.length ? `Print all ${marks.length}` : "Print the tape"}
+          <button className="main" data-testid="main-button" onClick={offerNext ? samePlanShorter : pullTape} disabled={!today?.f.mc}>
+            {w90 !== null && w !== w90 ? "Back to about 90%" : offerNext ? `Same plan, ${NEXT} years` : done ? "Print it again" : marks.length ? `Print all ${marks.length}` : "Print the tape"}
           </button>
           <a className="planlink" href="#plan">Change the plan</a>
         </div>
@@ -234,6 +255,10 @@ export default function App() {
         <p>
           The standard method draws each simulated year at random from one bell curve fitted to past returns.
           {" "}A common method in retirement calculators: a study of planning forecasts calls it "the most commonly used approach to forecasting in financial planning" (<a data-testid="method-source" href={METHOD_SOURCE} target="_blank" rel="noopener noreferrer">Kitces.com, Tharp and Fitzpatrick</a>).
+          {" "}This page tests that one method, fitted to each country's own past returns. It tests no commercial calculator.
+        </p>
+        <p data-testid="need">
+          Why check it: in a 2016 Corporate Insight study, more than ten public calculators gave one saver monthly incomes from $3,772 to $6,013 (<a href={NEED_SOURCE} target="_blank" rel="noopener noreferrer">InvestmentNews</a>).
         </p>
         <p className="cannot">
           Start with what nobody can know. A {horizon} year retirement takes {horizon} years to check, so {m.last_year - 1870} years of records hold only a few separate calendar periods.
@@ -244,7 +269,7 @@ export default function App() {
           <summary>How to read each mark and the range</summary>
           <p>
             {said !== undefined && <>Today the standard method gives this example plan {said}%, using only {m.countries[country].name}'s records up to {m.last_year}. </>}
-            Each mark on the tape is one real retirement with the same plan that the same method, using only data from before its start year, rated within {BAND} points of that. A dark mark means the money lasted. A blue mark means it ran out. The legend counts the marks printed so far, and the stamp at the end is the share that lasted.
+            Each mark is the same plan replayed on the real returns that followed one start year in one country. No person is behind a mark. The tape holds every start year and country that the same method, using only data from before that start year, rated within {BAND} points of that. A dark mark means the money lasted. A blue mark means it ran out. The legend counts the marks printed so far, and the stamp at the end is the share that lasted.
             {sum?.n > 0 && sum.yearsShort !== null && <> <span data-testid="years-short">The ones that ran out did so {sum.yearsShort.toFixed(1)} years early on average.</span></>}
             {" "}Tap a mark to read its country and start year.
           </p>
@@ -291,6 +316,11 @@ export default function App() {
                   <h3>{c.name}</h3>
                   <div className="odds">{c.p === undefined ? "no forecast" : c.p + "%"}</div>
                   <p className="how">{c.how}</p>
+                  {c.id === "ml" && mlBase?.total > 0 && (
+                    <p className="how" data-testid="ml-score">
+                      Scored against the base rate over {mlBase.total} cases ({m.mixes.length} mixes, {m.horizons.length} lengths, {m.wgrid.length} spending rates), it was better in {mlBase.better} and worse in {mlBase.worse}. Read it as a tested idea that did not work, not as a better forecast.
+                    </p>
+                  )}
                   {c.p !== undefined && (
                     <p className="past">
                       {c.sum.n === 0 ? `It never rated a past retirement within ${BAND} points of ${c.p}%.`
@@ -348,6 +378,7 @@ export default function App() {
           <li>Some years are missing, mostly around wars: {Object.values(m.countries).filter((c) => c.gaps.length).map((c) => `${c.name} ${c.gaps[0]}${c.gaps.length > 1 ? " to " + c.gaps[c.gaps.length - 1] : ""}`).join(", ")}. A retirement that crosses a missing year is left out, which hides some of the worst periods.</li>
           <li>Each plan holds its own country's stocks and bonds in its own currency. No taxes, fees, pensions or changes in spending.</li>
           <li>With {nCountries} countries the intervals themselves are rough. Treat "cannot tell" as the normal answer.</li>
+          <li>No commercial calculator was tested. Real ones use their own return forecasts, so their numbers can differ from this method's.</li>
           <li>Before relying on any calculator: check which return assumptions it uses, and ask how its percentages have held up in the past.</li>
         </ul>
         <p className="used">

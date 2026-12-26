@@ -162,7 +162,7 @@ th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); }
 .limits li { margin-bottom: 6px; }
 .warn { font-weight: 700; }
 a { color: var(--ink); }
-.limits a, .explain a { display: inline-block; padding: 10px 0; }
+.limits a, .explain a { padding: 10px 0; }
 
 
 @media (prefers-reduced-motion: reduce) {
