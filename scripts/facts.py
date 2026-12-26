@@ -22,6 +22,8 @@ sys.path.insert(0, ROOT)
 from ninety import build, core, data  # noqa: E402
 
 MIX, H, W = 60, 30, 4.0
+OPENS_AT, PLACE = 4.5, "USA"  # the plan the page opens on: spending where the standard method reads closest to 90% at 30 years
+WARS = ((1914, 1918), (1939, 1945))
 BINS = ((0, 20), (20, 40), (40, 60), (60, 80), (80, 100.01))
 START, END = "<!-- facts:start -->", "<!-- facts:end -->"
 
@@ -82,6 +84,38 @@ def four_percent(df):
     return {k: {"hits": int(h), "n": int(n)} for k, (h, n) in tally.items()}, len(isos)
 
 
+def near_today(meta, length):
+    """What the page says for the plan it opens on, at one length: today's rating, and every test set
+    retirement the standard method rated within 5 points of it."""
+    wi = meta["wgrid"].index(OPENS_AT)
+    rows = read(f"plan_{MIX}_{length}.json")["rows"]
+    said = next(r["f"]["mc"][wi] for r in rows if r["c"] == PLACE and r["s"] == meta["last_year"] + 1)
+    sel = [r for r in rows if r["a"] and all(m in r["f"] for m in meta["methods"]) and abs(r["f"]["mc"][wi] - said) <= 5]
+    sel.sort(key=lambda r: (r["s"], r["c"]))
+    hits = [int(r["a"][-1] >= OPENS_AT - 1e-9) for r in sel]
+    c = page_interval([r["c"] for r in sel], hits)
+    e = page_interval([(r["s"] - 1870) // length for r in sel], hits)
+    lo, hi = min(c[0], e[0]), max(c[1], e[1])
+    allowed = [1 - r["f"]["mc"][wi] / 100 for r in sel]
+    war = [any(r["s"] <= b and r["s"] + length - 1 >= a for a, b in WARS) for r in sel]
+    out = {"length": length, "spend": OPENS_AT, "said": said, "n": len(sel), "hits": sum(hits), "ran_out": len(sel) - sum(hits),
+           "allowed": round(sum(allowed), 1), "said_avg": round(100 - 100 * sum(allowed) / len(sel), 1),
+           "happened": round(100 * sum(hits) / len(sel)), "lo": round(100 * lo), "hi": round(100 * hi),
+           "countries": len({r["c"] for r in sel}), "first_start": sel[0]["s"], "last_start": sel[-1]["s"],
+           "calendar_periods": core.non_overlapping([r["s"] for r in sel], length),
+           "ran_out_in_war": sum(1 - h for h, x in zip(hits, war) if x), "n_no_war": war.count(False),
+           "ran_out_no_war": sum(1 - h for h, x in zip(hits, war) if not x),
+           "allowed_no_war": round(sum(a for a, x in zip(allowed, war) if not x), 1),
+           "ran_out_countries": len({r["c"] for r, h in zip(sel, hits) if not h}),
+           "ran_out_usa": sum(1 - h for r, h in zip(sel, hits) if r["c"] == "USA"), "n_usa": sum(r["c"] == "USA" for r in sel)}
+    out["verdict"] = "too hopeful" if out["hi"] < out["said_avg"] else "too gloomy" if out["lo"] > out["said_avg"] else "cannot tell"
+    calm = [(r, h) for r, h, x in zip(sel, hits, war) if not x]
+    c = page_interval([r["c"] for r, _ in calm], [h for _, h in calm])
+    e = page_interval([(r["s"] - 1870) // length for r, _ in calm], [h for _, h in calm])
+    out["lo_no_war"], out["hi_no_war"] = round(100 * min(c[0], e[0])), round(100 * max(c[1], e[1]))
+    return out
+
+
 def tally_against_base(report, method):
     """Over every mix, length and spending rate: how often the method's Brier score beat the base rate."""
     t = {"better": 0, "worse": 0, "cannot tell": 0, "too few to say": 0}
@@ -135,6 +169,7 @@ def facts():
     out["standard_against_base"] = tally_against_base(report, "mc")
     out["learned_against_base"] = tally_against_base(report, "ml")
     out["corrected_against_base"] = tally_against_base(report, "fix")
+    out["by_length"] = {str(x): near_today(meta, x) for x in meta["horizons"]}
     out["sentences"] = sentences(out)
     h["sentence"] = out["sentences"][1]
     return out
@@ -182,6 +217,16 @@ def sentences(f):
         few = f", too few to say in {k['too few to say']}" if k["too few to say"] else ""
         s.append(f"Over all {total} cases (3 mixes, 4 lengths, 25 spending rates), the {name} beat the constant base "
                  f"rate in {k['better']}, was worse in {k['worse']}, and the data cannot tell in {k['cannot tell']}{few}.")
+    s += [f"The plan the page opens on ({MIX}/{100 - MIX} mix, {k['spend']:g}% spending, rated today for the United States), at {k['length']} years: "
+          f"the standard method said {k['said']}%. It rated {k['n']} test set retirements within 5 points of that, {k['said_avg']:.1f}% on average, "
+          f"and the money lasted in {k['hits']}, {k['happened']}% (range {k['lo']}% to {k['hi']}%, {k['countries']} countries, "
+          f"{k['calendar_periods']} separate calendar periods). Verdict: {k['verdict']}." for k in f["by_length"].values()]
+    k = f["by_length"]["15"]
+    s.append(f"Of those {k['n']} retirements at 15 years, {k['ran_out']} ran out. The ratings allowed for about {k['allowed']:.0f}. "
+             f"{k['ran_out_in_war']} of the {k['ran_out']} ran through a world war. Among the {k['n_no_war']} that did not, {k['ran_out_no_war']} ran out "
+             f"where the ratings allowed for about {k['allowed_no_war']:.0f}, and the range for the share that lasted, {k['lo_no_war']}% to {k['hi_no_war']}%, "
+             f"{'holds' if k['hi_no_war'] >= 100 - 100 * k['allowed_no_war'] / k['n_no_war'] else 'sits below'} their average rating. All {k['ran_out']} came from {k['ran_out_countries']} of the {k['countries']} countries. "
+             f"In the United States {k['ran_out_usa']} of {k['n_usa']} ran out.")
     return s
 
 

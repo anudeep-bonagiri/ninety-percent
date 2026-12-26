@@ -6,6 +6,10 @@ Open it: https://anudeepb.tech/hackathon/ai-in-finance (no sign-in, works on a p
 
 This is a teaching tool. It is not advice and it cannot say whether any plan will work.
 
+![The page prints one mark for every past retirement the standard method rated about the same. Blue ones ran out of money](docs/media/tape.gif)
+
+At 15 years the standard method said 100% and 90% lasted. Its ratings allowed for about 10 of 1,039 retirements to run out, and 99 did. At 30 years there are only 3 separate stretches of history, so the page says "cannot tell". Every number and range is under Results.
+
 ## What runs today
 
 Pick an example plan: yearly spending, a stock and bond mix, and a length of 10, 15, 20 or 30 years.
@@ -21,6 +25,17 @@ The plan is rated six ways. The first four have a card on the page. All six are 
 6. **Corrected standard method.** The standard method's rating passed through an isotonic map from what it said to what happened. The map is fitted only on other countries and only on retirements that had ended by the start of the decade.
 
 Every forecast for a start year uses only data from before that year.
+
+Where to read each part:
+
+| What | Tool | File |
+|---|---|---|
+| Real returns after inflation, from the raw file | pandas | [ninety/data.py](ninety/data.py) |
+| Standard random draws and the block bootstrap | NumPy | [ninety/methods.py](ninety/methods.py) |
+| Learned model: gradient boosting, then isotonic recalibration | scikit-learn | [ninety/methods.py](ninety/methods.py) |
+| Corrected standard method and the Brier table | scikit-learn, NumPy | [ninety/build.py](ninety/build.py) |
+| The tape, its range and the verdict | JavaScript in the browser | [site/src/stats.js](site/src/stats.js) |
+| Tests that no method sees the future or its own country | pytest | [tests/test_core.py](tests/test_core.py) |
 
 How the page counts:
 
@@ -50,7 +65,7 @@ To rebuild everything and open the page:
 ```
 make all                      # rebuild all 12 plan shapes and the score table (about 4 minutes on 14 cores), run the tests
 make site                     # install and build the static site
-cd site && npm run dev        # open the page locally; this one keeps running until you stop it
+npm --prefix site run dev     # open the page locally; this one keeps running until you stop it
 ```
 
 Other commands:
@@ -60,7 +75,8 @@ make spike                        # count usable years and non-overlapping perio
 make test                         # 11 Python tests, 9 JavaScript tests
 sh scripts/facts.sh               # write every claimed number to docs/facts.json and into the Results list below
 node scripts/findings.mjs         # verdict tally per length and hit rates near 90% for other plans
-.venv/bin/python scripts/recount.py   # second count of the near 90% number, by country, replayed from the raw file
+.venv/bin/python scripts/recount.py   # second count of the 30 year and 15 year numbers, by country, replayed from the raw file
+node scripts/lengths.mjs          # what the page says at each length, counted with the page's own code
 ```
 
 ## What the data holds
@@ -84,11 +100,17 @@ Every line in this list is written by `sh scripts/facts.sh`, which counts from `
 - Over all 300 cases (3 mixes, 4 lengths, 25 spending rates), the standard method beat the constant base rate in 0, was worse in 43, and the data cannot tell in 257.
 - Over all 300 cases (3 mixes, 4 lengths, 25 spending rates), the learned model beat the constant base rate in 3, was worse in 103, and the data cannot tell in 194.
 - Over all 300 cases (3 mixes, 4 lengths, 25 spending rates), the corrected standard method beat the constant base rate in 10, was worse in 157, and the data cannot tell in 133.
+- The plan the page opens on (60/40 mix, 4.5% spending, rated today for the United States), at 10 years: the standard method said 100%. It rated 1478 test set retirements within 5 points of that, 99.5% on average, and the money lasted in 1436, 97% (range 95% to 99%, 16 countries, 11 separate calendar periods). Verdict: too hopeful.
+- The plan the page opens on (60/40 mix, 4.5% spending, rated today for the United States), at 15 years: the standard method said 100%. It rated 1039 test set retirements within 5 points of that, 99.1% on average, and the money lasted in 940, 90% (range 81% to 96%, 16 countries, 7 separate calendar periods). Verdict: too hopeful.
+- The plan the page opens on (60/40 mix, 4.5% spending, rated today for the United States), at 20 years: the standard method said 98%. It rated 447 test set retirements within 5 points of that, 96.3% on average, and the money lasted in 423, 95% (range 88% to 98%, 13 countries, 5 separate calendar periods). Verdict: cannot tell.
+- The plan the page opens on (60/40 mix, 4.5% spending, rated today for the United States), at 30 years: the standard method said 88%. It rated 104 test set retirements within 5 points of that, 86.5% on average, and the money lasted in 77, 74% (range 53% to 100%, 3 countries, 3 separate calendar periods). Verdict: cannot tell.
+- Of those 1039 retirements at 15 years, 99 ran out. The ratings allowed for about 10. 73 of the 99 ran through a world war. Among the 709 that did not, 26 ran out where the ratings allowed for about 7, and the range for the share that lasted, 91% to 100%, holds their average rating. All 99 came from 9 of the 16 countries. In the United States 0 of 97 ran out.
 <!-- facts:end -->
 
 What these say, in plain words:
 
-- The data cannot show that a "90%" from the standard method was wrong. It also cannot show it was right. Three separate calendar periods is a very small sample.
+- At 10 and 15 years the standard method was too hopeful. It said 100%, and more retirements ran out than its ratings allowed for. Most of those ran through a world war, and none were in the United States.
+- At 30 years the data cannot show that a "90%" from the standard method was wrong. It also cannot show it was right. Three separate calendar periods is a very small sample.
 - No method beat the constant base rate with any consistency. The base rate knows nothing about the country or the year.
 - I built a correction for the standard method and it made the ratings worse. The correction could only learn from retirements that had ended, and until 1960 those mostly ran through two world wars. I report it as a failed fix, not an improvement.
 - The United States is the usual source for the "4% rule". The other countries in the same file did much worse on the same plan.
@@ -112,4 +134,4 @@ Data: Jordà-Schularick-Taylor Macrohistory Database, Release 6, https://www.mac
 
 Libraries: pandas, NumPy, scikit-learn, joblib, openpyxl, pytest, React, Vite.
 
-The code license is not chosen yet.
+The code is under the MIT license, see [LICENSE](LICENSE). The data file and the results built from it are not: they stay under CC BY-NC-SA 4.0.
