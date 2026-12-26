@@ -2,6 +2,8 @@
 
 For savers and students using retirement calculators: see how often a "90% chance" really came true.
 
+Open it: https://anudeepb.tech/hackathon/ai-in-finance (no sign-in, works on a phone)
+
 This is a teaching tool. It is not advice and it cannot say whether any plan will work.
 
 ## What runs today
@@ -88,7 +90,7 @@ What these say, in plain words:
 
 - The data cannot show that a "90%" from the standard method was wrong. It also cannot show it was right. Three separate calendar periods is a very small sample.
 - No method beat the constant base rate with any consistency. The base rate knows nothing about the country or the year.
-- We built a correction for the standard method and it made the ratings worse. The correction could only learn from retirements that had ended, and until 1960 those mostly ran through two world wars. We report it as a failed fix, not an improvement.
+- I built a correction for the standard method and it made the ratings worse. The correction could only learn from retirements that had ended, and until 1960 those mostly ran through two world wars. I report it as a failed fix, not an improvement.
 - The United States is the usual source for the "4% rule". The other countries in the same file did much worse on the same plan.
 
 ## Limits and risks
