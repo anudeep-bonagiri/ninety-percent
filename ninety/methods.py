@@ -31,11 +31,16 @@ def curves_from_paths(rs_paths, rb_paths):
     return out
 
 
-def monte_carlo(rs, rb, rng):
-    """The standard method. Yearly log returns are independent draws from one two-asset normal."""
+def normal_paths(rs, rb, rng):
+    """Simulated stock and bond returns (N_PATHS, MAXH, 2). Yearly log returns are independent draws from one two-asset normal."""
     logs = np.log1p(np.column_stack([rs, rb]))
     mean, cov = logs.mean(axis=0), np.cov(logs, rowvar=False)
-    draws = np.expm1(rng.multivariate_normal(mean, cov, size=(N_PATHS, MAXH)))
+    return np.expm1(rng.multivariate_normal(mean, cov, size=(N_PATHS, MAXH))), (mean, cov)
+
+
+def monte_carlo(rs, rb, rng):
+    """The standard method: the share of simulated futures in which the plan lasts."""
+    draws, (mean, cov) = normal_paths(rs, rb, rng)
     sd = np.sqrt(np.diag(cov))
     used = {"years": int(len(rs)), "stock_mean": float(mean[0]), "bond_mean": float(mean[1]),
             "stock_sd": float(sd[0]), "bond_sd": float(sd[1]),
