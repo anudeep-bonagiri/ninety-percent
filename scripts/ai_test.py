@@ -2,6 +2,7 @@
 
 .venv/bin/python scripts/ai_test.py --dev     development countries, records cut at 1959: what the model was chosen on
 .venv/bin/python scripts/ai_test.py --final   held-out countries, starts from 1960: the test. Writes docs/ai_test.json
+.venv/bin/python scripts/ai_test.py --check   the test again, compared with docs/ai_test.json. make quick runs this
 """
 import json
 import os
@@ -45,12 +46,7 @@ def wider(values, groups):
 def collect(tables, teachers, judged, first):
     """One row per finished retirement in the judged countries starting from `first`, with every method's 90% rate."""
     real = build.realised(tables)
-    fut = {}
-    for iso, g in tables.items():
-        for s in range(int(g.index[g.ok].min()) + M.MIN_YEARS, int(g.index.max()) + 2):
-            f = ai.futures(g, iso, s)
-            if f:
-                fut[(iso, s)] = f
+    fut = ai.all_futures(tables)
     rows = []
     for mix in M.MIXES:
         for H in M.HORIZONS:
@@ -163,27 +159,57 @@ def show(by_len, v, cases):
     print("300 cases:", cases)
 
 
+def development(df, dev, first=0):
+    """The countries the model was chosen on, with every record from 1960 on removed first."""
+    df = df[df.iso.isin(dev) & (df.year < ai.TEST_FROM)]
+    return collect({iso: g.set_index("year") for iso, g in df.groupby("iso")}, dev, dev, first)
+
+
+def final(df, dev, held):
+    rows = collect(build.country_tables(df), dev, held, ai.TEST_FROM)
+    by_len = score(rows)
+    return by_len, verdict(by_len), brier_cases(rows)
+
+
 def main():
     df = data.load()
     dev, held = ai.split(data.usable_countries(df))
-    if "--final" in sys.argv:
-        tables = build.country_tables(df)
-        rows = collect(tables, dev, held, ai.TEST_FROM)
-    elif "--dev" in sys.argv:
-        df = df[df.iso.isin(dev) & (df.year < ai.TEST_FROM)]
-        tables = {iso: g.set_index("year") for iso, g in df.groupby("iso")}
-        rows = collect(tables, dev, dev, 1925 if "--late" in sys.argv else 0)
-    else:
+    if "--dev" in sys.argv:
+        rows = development(df, dev, 1925 if "--late" in sys.argv else 0)
+        by_len = score(rows)
+        return show(by_len, verdict(by_len), brier_cases(rows))
+    if "--final" not in sys.argv and "--check" not in sys.argv:
         raise SystemExit(__doc__)
-    by_len, cases = score(rows), brier_cases(rows)
-    v = verdict(by_len)
-    print("learned from:", ", ".join(dev), " judged on:", ", ".join(sorted({r["c"] for r in rows})))
-    show(by_len, v, cases)
+    by_len, v, cases = final(df, dev, held)
+    before = verdict(score(development(df, dev)))
+    out = json.loads(json.dumps({
+        "learned_from": dev, "judged_on": held, "starts_from": ai.TEST_FROM, "by_length": by_len, "summary": v, "cases_300": cases,
+        "before_1960": {k: before[k] for k in ("std_lasted", "ai_lasted", "base_lasted")}}))
     if "--final" in sys.argv:
+        print("learned from:", ", ".join(dev), " judged on:", ", ".join(held))
+        show(by_len, v, cases)
         with open(OUT, "w") as fh:
-            json.dump({"learned_from": dev, "judged_on": held, "starts_from": ai.TEST_FROM, "by_length": by_len,
-                       "summary": v, "cases_300": cases}, fh, indent=1)
+            json.dump(out, fh, indent=1)
         print("wrote", os.path.relpath(OUT, data.ROOT))
+        return
+    with open(OUT) as fh:
+        kept = json.load(fh)
+    if not same(out, kept):
+        raise SystemExit("ai test: the scores differ from docs/ai_test.json")
+    print(f"ai test: scored again on {len(held)} countries the AI never learned from. Its 90% lasted {v['ai_lasted']:.0f}%, the standard "
+          f"method's {v['std_lasted']:.0f}%, the pooled base rate's {v['base_lasted']:.0f}%. Passed its mark: {'yes' if v['passed'] else 'no'}. "
+          "Equal to the committed file.")
+
+
+def same(a, b):
+    """Equal up to the last digits, which can differ between processors."""
+    if isinstance(a, dict):
+        return isinstance(b, dict) and a.keys() == b.keys() and all(same(a[k], b[k]) for k in a)
+    if isinstance(a, list):
+        return isinstance(b, list) and len(a) == len(b) and all(same(x, y) for x, y in zip(a, b))
+    if isinstance(a, float) and isinstance(b, float):
+        return abs(a - b) < 1e-6
+    return a == b
 
 
 if __name__ == "__main__":

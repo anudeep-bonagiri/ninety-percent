@@ -44,3 +44,30 @@ All three, or it does not go on the first screen as something that works:
 **Sure or not.** If the whole range of the loss difference against the standard method is below zero at a length, the page may say "better" there. If not, it says the gap could be luck. 20 and 30 years have too few separate stretches to decide anything.
 
 If it fails, the page says so on the first screen, and says what a saver should do instead.
+
+## The result: it failed
+
+Run once on 2026-12-26 with `scripts/ai_test.py --final`, from commit 2d5dfa6, which holds the plan above. Every number is in `docs/ai_test.json`.
+
+Share that lasted at each method's own 90% spending rate, on the eight test countries, starts from 1960:
+
+| | 10 years | 15 years | 20 years | 30 years | Average | Average loss (lower is better) |
+|---|---|---|---|---|---|---|
+| Standard method | 89% | 85% | 81% | 81% | 84% | 0.121 |
+| AI | 94% | 94% | 95% | 96% | 95% | 0.138 |
+| Pooled base rate | 91% | 92% | 90% | 90% | 91% | 0.113 |
+
+- Mark 1, about 90%: met. 94.8% is inside 85% to 95%, just.
+- Mark 2, closer than the standard method: missed. It was 1.4 points closer on average, not 3, and at 10 years it was further away.
+- Mark 3, not just timid: missed. Its loss was higher than the standard method's and the base rate's, at every length.
+- Sure or not: no difference in loss is sure. Every range includes zero. The test holds 6 separate stretches at 10 years, 4 at 15, 3 at 20 and 2 at 30.
+
+Why, as far as I can tell: it learned from years that held two world wars, and it kept asking for more room than the years after 1960 needed. I did not test that reason on its own.
+
+What did best is the plainest number in the test: the spending rate that 9 in 10 earlier retirements, in every country, could pay. It is not magic. On the development countries before 1960 its 90% came true 61% of the time, the standard method's 63% and the AI's 77%.
+
+One lead, not a result, because it was not the pass mark: the AI's 90% range, low end to high end, held the real outcome 89% of the time, and the standard method's 74%. The pooled base rate still had the better score for its range, because its range was narrower.
+
+A second count, written from scratch against the raw file and sharing no code with the first, got the same shares at all four lengths.
+
+I changed nothing after seeing this. The failed AI stays on the page with its result beside it.

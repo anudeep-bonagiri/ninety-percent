@@ -249,6 +249,19 @@ def brier_table(rows, H, rng):
     return out
 
 
+def ai_scores():
+    """The AI's one test, as scored by scripts/ai_test.py: how often each method's own 90% came true."""
+    with open(os.path.join(data.ROOT, "docs", "ai_test.json")) as fh:
+        t = json.load(fh)
+    who = ("std", "ai", "base")
+    return {"passed": t["summary"]["passed"],
+            "lasted": {k: round(t["summary"][f"{k}_lasted"], 1) for k in who},
+            "loss": {k: round(t["summary"][f"{k}_loss"], 3) for k in who},
+            "before": {k: round(t["before_1960"][f"{k}_lasted"], 1) for k in who},
+            "by_length": {H: {"stretches": o["separate_stretches"], **{k: round(o[k]["lasted"], 2) for k in who}}
+                          for H, o in t["by_length"].items()}}
+
+
 def pct(a):
     return [int(round(float(x) * 100)) for x in a]
 
@@ -259,6 +272,8 @@ def write(name, obj):
 
 
 def main():
+    from . import ai  # ai.py uses this file's seeds, so it is loaded here
+
     os.makedirs(OUT, exist_ok=True)
     df = data.load()
     tables = country_tables(df)
@@ -283,6 +298,7 @@ def main():
         write(f"plan_{key}.json", {"mix": mix, "horizon": H, "rows": rows})
         report[key] = brier_table(rows, H, np.random.default_rng(seed_for(key, H, "boot")))
     write("report.json", report)
+    write("ai.json", {**ai.page_file(tables, real, last), "test": ai_scores()})
 
     names = df.drop_duplicates("iso").set_index("iso").country.to_dict()
     countries = {}

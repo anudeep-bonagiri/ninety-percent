@@ -116,3 +116,36 @@ def miss_for(rows, teachers, iso, s, H, x):
     """
     seen = [r for r in rows if r[0] in teachers and r[0] != iso and r[1] + H <= s]
     return learn([r[2] for r in seen], [r[4] for r in seen], H)(x), len(seen)
+
+
+def all_futures(tables):
+    """The standard method's futures for every country and start year that has enough past, the newest start included."""
+    out = {}
+    for iso, g in tables.items():
+        for s in range(int(g.index[g.ok].min()) + M.MIN_YEARS, int(g.index.max()) + 2):
+            f = futures(g, iso, s)
+            if f:
+                out[(iso, s)] = f
+    return out
+
+
+def page_file(tables, real, last):
+    """What the page shows: each method's 90% spending rate for the newest start, in percent, for every plan and country."""
+    teachers, judged = split(sorted(tables))
+    fut = all_futures(tables)
+    s = last + 1
+    now = {}
+    for mix in M.MIXES:
+        for H in M.HORIZONS:
+            rows = finished(tables, real, fut, mix, H)
+            pool = [sus[H - 1] for (iso, t, m), sus in real.items() if m == mix and len(sus) >= H and t + H <= s]
+            simple = float(np.quantile(pool, 1 - TARGET))
+            cell = now[f"{int(mix * 100)}_{H}"] = {"base": round(100 * simple, 2), "base_n": len(pool), "by": {}}
+            for iso, g in tables.items():
+                if (iso, s) not in fut:
+                    continue
+                f = fut[(iso, s)][(mix, H)]
+                miss, taught = miss_for(rows, teachers, iso, s, H, signal(g, s))
+                cell["by"][iso] = {"std": round(100 * float(np.quantile(f, 1 - TARGET)), 2),
+                                   "ai": round(100 * rate_at(f, miss, TARGET), 2), "taught": taught}
+    return {"learned_from": teachers, "judged_on": judged, "from": TEST_FROM, "now": now}
