@@ -29,7 +29,7 @@ How the page counts:
 
 ## Run it
 
-Needs Python 3.13, Node 24 and make. No API key. The only network use is pip installing the pinned packages in `requirements.txt`. If `data/JSTdatasetR6.xlsx` is missing, the build downloads it from the official link.
+Needs Python 3.12 or newer, Node 24 and make. It was run on Python 3.12, 3.13 and 3.14 on macOS. If your `python3` is older, name a newer one: `make quick PYTHON=python3.13`. No API key. The only network use is pip installing the pinned packages in `requirements.txt`. If `data/JSTdatasetR6.xlsx` is missing, the build downloads it from the official link.
 
 ```
 make quick
