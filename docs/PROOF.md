@@ -1,8 +1,6 @@
-# Proof it runs live
+# Proof it runs
 
-Newest last. Each entry is a real run of the sponsor's tech in this project.
-- `hack prove -- <command>` runs the command with .env.local loaded and records what it printed.
-- `hack prove --saw "what you saw"` records a run only a person can do: a camera on your face, a phone, a device.
+Each entry is a real run in this project, with what it printed. Newest last.
 
 ## 2026-12-23 22:22 PASS command: `make spike`
 Commit: no commit yet
