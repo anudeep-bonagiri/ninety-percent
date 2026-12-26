@@ -24,6 +24,7 @@ from ninety import build, core, data  # noqa: E402
 MIX, H, W = 60, 30, 4.0
 OPENS_AT, PLACE = 4.5, "USA"  # the plan the page opens on: spending where the standard method reads closest to 90% at 30 years
 WARS = ((1914, 1918), (1939, 1945))
+BANDS = (3, 5, 10)  # points around today's rating. The page uses 5
 BINS = ((0, 20), (20, 40), (40, 60), (60, 80), (80, 100.01))
 START, END = "<!-- facts:start -->", "<!-- facts:end -->"
 
@@ -84,13 +85,13 @@ def four_percent(df):
     return {k: {"hits": int(h), "n": int(n)} for k, (h, n) in tally.items()}, len(isos)
 
 
-def near_today(meta, length):
+def near_today(meta, length, band=5):
     """What the page says for the plan it opens on, at one length: today's rating, and every test set
-    retirement the standard method rated within 5 points of it."""
+    retirement the standard method rated within `band` points of it. The page uses 5."""
     wi = meta["wgrid"].index(OPENS_AT)
     rows = read(f"plan_{MIX}_{length}.json")["rows"]
     said = next(r["f"]["mc"][wi] for r in rows if r["c"] == PLACE and r["s"] == meta["last_year"] + 1)
-    sel = [r for r in rows if r["a"] and all(m in r["f"] for m in meta["methods"]) and abs(r["f"]["mc"][wi] - said) <= 5]
+    sel = [r for r in rows if r["a"] and all(m in r["f"] for m in meta["methods"]) and abs(r["f"]["mc"][wi] - said) <= band]
     sel.sort(key=lambda r: (r["s"], r["c"]))
     hits = [int(r["a"][-1] >= OPENS_AT - 1e-9) for r in sel]
     c = page_interval([r["c"] for r in sel], hits)
@@ -114,6 +115,18 @@ def near_today(meta, length):
     e = page_interval([(r["s"] - 1870) // length for r, _ in calm], [h for _, h in calm])
     out["lo_no_war"], out["hi_no_war"] = round(100 * min(c[0], e[0])), round(100 * max(c[1], e[1]))
     return out
+
+
+def ended_by(df, year):
+    """Every finished H year retirement in the raw file that had ended by `year`, and how many ran through a world war."""
+    n = war = 0
+    for iso in data.usable_countries(df):
+        g = df[df.iso == iso].set_index("year")
+        for s in g.index:
+            if s + H <= year and all(bool(g.ok.get(y, False)) for y in range(s, s + H)):
+                n += 1
+                war += any(s <= b and s + H - 1 >= a for a, b in WARS)
+    return {"year": year, "n": n, "through_war": int(war)}
 
 
 def tally_against_base(report, method):
@@ -170,6 +183,10 @@ def facts():
     out["learned_against_base"] = tally_against_base(report, "ml")
     out["corrected_against_base"] = tally_against_base(report, "fix")
     out["by_length"] = {str(x): near_today(meta, x) for x in meta["horizons"]}
+    out["by_band"] = {str(b): {str(x): near_today(meta, x, b)["verdict"] for x in meta["horizons"]} for b in BANDS}
+    now = meta["countries"][PLACE]["now"]
+    out["learned_today"] = {"trained_on": now[f"ml_train_{MIX / 100}_{H}"], "other_countries": used - 1,
+                            "start": meta["last_year"] + 1, "ended_by": ended_by(df, 1960)}
     out["sentences"] = sentences(out)
     h["sentence"] = out["sentences"][1]
     return out
@@ -197,7 +214,7 @@ def sentences(f):
                  f"Verdict: {h['verdict']}, {meaning}.")
     s.append(f"Brier score for the same plan (0 is perfect, lower is better): standard method {b['mc']:.3f}, "
              f"corrected standard method {b['fix']:.3f}, block bootstrap {b['bb']:.3f}, plain history {b['hist']:.3f}, "
-             f"learned model {b['ml']:.3f}, constant base rate {b['base']:.3f}. Against the base rate, on the wider "
+             f"learned model {b['ml']:.3f}, pooled base rate {b['base']:.3f}. Against the base rate, on the wider "
              f"interval: standard method {vb['mc']}, corrected {vb['fix']}, block bootstrap {vb['bb']}, "
              f"plain history {vb['hist']}, learned model {vb['ml']}.")
     change = ("The correction made it worse." if i["after"] > i["before"] + 0.05 else
@@ -215,7 +232,7 @@ def sentences(f):
         k = f[key]
         total = sum(k.values())
         few = f", too few to say in {k['too few to say']}" if k["too few to say"] else ""
-        s.append(f"Over all {total} cases (3 mixes, 4 lengths, 25 spending rates), the {name} beat the constant base "
+        s.append(f"Over all {total} cases (3 mixes, 4 lengths, 25 spending rates), the {name} beat the pooled base "
                  f"rate in {k['better']}, was worse in {k['worse']}, and the data cannot tell in {k['cannot tell']}{few}.")
     s += [f"The plan the page opens on ({MIX}/{100 - MIX} mix, {k['spend']:g}% spending, rated today for the United States), at {k['length']} years: "
           f"the standard method said {k['said']}%. It rated {k['n']} test set retirements within 5 points of that, {k['said_avg']:.1f}% on average, "
@@ -227,6 +244,17 @@ def sentences(f):
              f"where the ratings allowed for about {k['allowed_no_war']:.0f}, and the range for the share that lasted, {k['lo_no_war']}% to {k['hi_no_war']}%, "
              f"{'holds' if k['hi_no_war'] >= 100 - 100 * k['allowed_no_war'] / k['n_no_war'] else 'sits below'} their average rating. All {k['ran_out']} came from {k['ran_out_countries']} of the {k['countries']} countries. "
              f"In the United States {k['ran_out_usa']} of {k['n_usa']} ran out.")
+    k = f["by_length"]["10"]
+    s.append(f"Of those {k['n']} retirements at 10 years, {k['ran_out']} ran out. The ratings allowed for about {k['allowed']:.0f}. "
+             f"{k['ran_out_in_war']} of the {k['ran_out']} ran through a world war. In the United States {k['ran_out_usa']} of {k['n_usa']} ran out.")
+    bb = f["by_band"]
+    s.append(f"The verdicts above use marks rated within 5 points of today's rating. With the band at 3, 5 and 10 points: "
+             + "; ".join(f"{x} years {', '.join(bb[b][x] for b in bb)}" for x in f["by_length"]) + ".")
+    lt = f["learned_today"]
+    e = lt["ended_by"]
+    s.append(f"For the United States forecast for {lt['start']} on the {MIX}/{100 - MIX}, {H} year plan, the learned model trained on {lt['trained_on']} finished "
+             f"retirements from the other {lt['other_countries']} countries. Of the {e['n']} {H} year retirements in the raw file that had ended by "
+             f"{e['year']}, {e['through_war']} ran through a world war.")
     return s
 
 
