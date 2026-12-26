@@ -6,6 +6,16 @@ Why it matters: in a 2016 Corporate Insight study, more than ten public calculat
 
 Open it: https://anudeepb.tech/hackathon/ai-in-finance (no sign-in, works on a phone)
 
+An AI is on trial here too. It learned how far the standard method had missed and tried to fix its 90%. The pass mark was written down first, and the test was run once, on 8 countries the AI never learned from. It failed, and a simple count of past retirements did better:
+
+| Whose 90% | How often it came true | Average loss (lower is better) |
+|---|---|---|
+| Simple count: what 9 in 10 earlier retirements, in every country, could pay | 91% | 0.113 |
+| AI correction | 95%, too timid | 0.138 |
+| Standard method | 84% | 0.121 |
+
+So when a calculator says 90%, ask what 9 in 10 past retirements in every country could pay. The test holds 6 separate stretches of years at most, so the gaps could still be luck. The plan, the pass mark and the full result: [docs/AI_TEST.md](docs/AI_TEST.md).
+
 This is a teaching tool. It is not advice and it cannot say whether any plan will work.
 
 ![The page prints one mark per past start year and country that the standard method rated about the same and all six methods could score. Blue ones ran out of money](docs/media/tape.gif)
@@ -32,6 +42,8 @@ The plan is rated six ways. The first four have a card on the page. All six are 
 
 Every forecast for a start year uses only data from before that year.
 
+The AI on trial is a separate part. It does not rate plans. It moves the standard method's 90% spending rate. It is a Bayesian linear regression with one input, the dividend yield at the start, and it learns from 8 countries, never the one it rates. The page shows its 90% rate for the plan on screen beside the standard method's and the simple count's.
+
 Where to read each part:
 
 | What | Tool | File |
@@ -40,8 +52,10 @@ Where to read each part:
 | Standard random draws and the block bootstrap | NumPy | [ninety/methods.py](ninety/methods.py) |
 | Learned model: gradient boosting, then isotonic recalibration | scikit-learn | [ninety/methods.py](ninety/methods.py) |
 | Corrected standard method and the Brier table | scikit-learn, NumPy | [ninety/build.py](ninety/build.py) |
+| The AI on trial: how far the standard method misses | NumPy, SciPy | [ninety/ai.py](ninety/ai.py) |
+| The AI's test and its pass mark | NumPy | [scripts/ai_test.py](scripts/ai_test.py) |
 | The tape, its range and the verdict | JavaScript in the browser | [site/src/stats.js](site/src/stats.js) |
-| Tests that no method sees the future, and that the learned parts never see their own country | pytest | [tests/test_core.py](tests/test_core.py) |
+| Tests that no method sees the future, and that the learned parts never see their own country | pytest | [tests/test_core.py](tests/test_core.py), [tests/test_ai.py](tests/test_ai.py) |
 
 How the page counts:
 
@@ -59,12 +73,13 @@ Needs Python 3.12 or newer, Node 22 or newer and make. It was run on Python 3.12
 make quick
 ```
 
-`make quick` takes about a minute. It does four things and stops:
+`make quick` takes about a minute. It does five things and stops:
 
 1. Installs the pinned Python packages into `.venv` in this folder.
 2. Rebuilds one plan shape (60/40 mix, 30 years, all six methods, 16 countries) from `data/JSTdatasetR6.xlsx` into `.quick/plan_60_30.json` and compares it with the committed `site/public/data/plan_60_30.json`. It prints "Equal to the committed file" or stops with an error and the rows that differ.
 3. Recomputes the score table for that shape (Brier scores and their intervals) and compares it with the committed `site/public/data/report.json`. It prints "Score table equal to the committed file" or stops with an error.
-4. Runs the tests.
+4. Scores the AI's test again and compares it with the committed [docs/ai_test.json](docs/ai_test.json).
+5. Runs the tests.
 
 To check another shape: `.venv/bin/python scripts/quick.py 80 20` (mix 40, 60 or 80; length 10, 15, 20 or 30).
 
@@ -80,7 +95,8 @@ Other commands:
 
 ```
 make spike                        # count usable years and non-overlapping periods per country
-make test                         # 12 Python tests, 12 JavaScript tests
+make test                         # 30 tests: 18 in Python, 12 in JavaScript
+.venv/bin/python scripts/ai_test.py --dev   # the data the AI was chosen on: 8 countries, records before 1960
 sh scripts/facts.sh               # write every claimed number to docs/facts.json and into the Results list below
 node scripts/findings.mjs         # verdict tally per length and hit rates near 90% for other plans
 .venv/bin/python scripts/recount.py   # second count of the 30 year and 15 year numbers, by country, replayed from the raw file
@@ -120,6 +136,8 @@ Every line in this list is written by `sh scripts/facts.sh`, which counts from `
 - One year is capped: German bonds in 1923, at a loss of 99.99%. The size of that cap matters for Germany's later ratings. For the 40/60, 10 years, 4.5% spending plan starting in 2021, the standard method says 91% with it and 96% with a cap of 99%.
 - The verdicts for the test set use marks rated within 5 points of the plan's own rating. With the band at 3, 5 and 10 points: 10 years too hopeful, too hopeful, too hopeful; 15 years too hopeful, too hopeful, too hopeful; 20 years cannot tell, cannot tell, cannot tell; 30 years cannot tell, cannot tell, cannot tell.
 - For the United States forecast for 2021 on the 60/40, 30 year plan, the learned model trained on 1453 finished retirements from the other 15 countries. Of the 657 30 year retirements in the raw file that had ended by 1960, 530 ran through a world war, 108 of them through both.
+- The AI's test, run once with the pass mark written first: 8 countries it never learned from, starts from 1960, 3 mixes and 4 lengths. At each method's own 90% spending rate, the money lasted 95% of the time for the AI, 84% for the standard method and 91% for the pooled base rate. Average loss, lower is better: AI 0.138, standard method 0.121, pooled base rate 0.113. The AI failed: it met 1 of its 3 marks.
+- The same shares by length (standard method, AI, pooled base rate): 10 years 89%, 94%, 91%, from 6 separate stretches; 15 years 85%, 94%, 92%, from 4 separate stretches; 20 years 81%, 95%, 90%, from 3 separate stretches; 30 years 81%, 96%, 90%, from 2 separate stretches. Before 1960, on the 8 countries the AI was chosen on, the three came true 63%, 77% and 61% of the time.
 <!-- facts:end -->
 
 What these say, in plain words:
@@ -130,6 +148,8 @@ What these say, in plain words:
 - At 30 years the data cannot show that a "90%" from the standard method was wrong. It also cannot show it was right. Three separate calendar periods is a very small sample.
 - No method beat the pooled base rate with any consistency. For each start year the base rate is the share of all retirements, in every country, that had already finished and paid for the plan. It knows nothing about the country or about market conditions.
 - The learned model lost to that base rate far more often than it won (3 better, 103 worse of 300). It can only learn from retirements that had ended, and of the 30 year ones that had ended by 1960, 530 of 657 ran through a world war. I think that is the reason, but I did not test it on its own. Read the model as a tested idea that did not work.
+- The AI on trial met one of its three marks. Its 90% came true 95% of the time, which is within 5 points. But it was not clearly closer than the standard method, and its loss was the highest of the three at every length. It learned from years that held two world wars and stayed too careful after 1960. That reason is my reading, not a tested result.
+- The simple count did best on the AI's test, and it is no promise. Before 1960, on the 8 countries the AI was chosen on, its 90% came true 61% of the time.
 - I built a correction for the standard method and it made the ratings worse. The correction could only learn from retirements that had ended, and of the 30 year ones that had ended by 1960, 530 of 657 ran through at least one world war. I report it as a failed fix, not an improvement.
 - The United States is the usual source for the "4% rule". The other countries in the same file did much worse on the same plan.
 
@@ -140,6 +160,7 @@ What these say, in plain words:
 - Overlapping periods are not independent, and countries share the same wars and crashes. The count of separate calendar periods is the honest sample size, and it is small.
 - Intervals resample at most 16 countries or a handful of eras. With so few, the intervals are rough too.
 - The corrected method and the learned model are both worse than the base rate for the 30 year, 4% plan. Neither should be read as a better forecast.
+- The AI on trial failed its test. Its 90% rate is on the page to be compared, not followed.
 - The near 90% line is for one plan shape. Other mixes, lengths and countries give other numbers, and some never read 90% at any spending rate from 2% to 8%.
 - Each plan holds its own country's stocks and bonds in local currency, rebalanced yearly, with spending fixed after inflation. No taxes, fees, pensions or spending changes.
 - Records end in 2020. The plan on the page is rated for a 2021 start.
@@ -161,7 +182,7 @@ What this adds: a version anyone can click and rerun, with the number of separat
 
 Data: Jordà-Schularick-Taylor Macrohistory Database, Release 6, https://www.macrohistory.net/database/, CC BY-NC-SA 4.0. See `data/LICENSE.md` for the citations. The files in `site/public/data/` are derived from it and carry the same license.
 
-Libraries: pandas, NumPy, scikit-learn, joblib, threadpoolctl, openpyxl, pytest, React, Vite.
+Libraries: pandas, NumPy, SciPy, scikit-learn, joblib, threadpoolctl, openpyxl, pytest, React, Vite.
 
 Font: Familjen Grotesk, SIL Open Font License, via Fontsource.
 
