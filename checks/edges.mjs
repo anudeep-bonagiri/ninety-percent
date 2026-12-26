@@ -101,17 +101,28 @@ if (!(await tid(page, 'every-verdict').count())) fail('the first screen to say t
 const japan = await goTo(60, 20, 'JPN', 2.5);
 if (japan.red > 0 && japan.happened >= 100) fail('a share under 100% when a plan on the tape ran out', `${japan.red} ran out, happened ${japan.happened}%`);
 
-// 6. Wording.
+// 6. The AI's trial: on the first screen in one line, and its numbers are the ones in the built file and the test file.
+const ai = await getJson('ai.json', fail);
+if (!(await tid(page, 'ai-line').count()) || !/lost/i.test(await tid(page, 'ai-line').innerText())) fail('one line on the first screen that says the AI lost', 'nothing');
+const opened = await tid(page, 'answer').getAttribute('data-plan'), place = await tid(page, 'answer').getAttribute('data-country');
+for (const id of ['std', 'ai', 'base']) {
+  const got = ((await tid(page, `way-${id}`).innerText()).match(/\d+(\.\d+)?%/g) || []);
+  const now = ai.now[opened], rate = id === 'base' ? now.base : now.by[place][id];
+  if (!got.includes(`${rate.toFixed(1)}%`) || !got.includes(`${ai.test.lasted[id].toFixed(0)}%`)) fail(`the ${id} row to read ${rate.toFixed(1)}% and ${ai.test.lasted[id].toFixed(0)}%`, got.join(' '));
+}
+if (ai.test.passed || !/3 of 300 cases/.test(await tid(page, 'ai-trial').innerText())) fail('a failed trial with the 3 of 300 cases beside it', 'something else');
+
+// 7. Wording.
 const text = await page.locator('body').innerText();
 const banned = text.match(/most calculators do|share no years|\u2014|\bsafe\b|you should/i);
 if (banned) fail("no 'most calculators do', 'share no years', 'safe', 'you should' or em dash on the page", `'${banned[0]}'`);
 const src = tid(page, 'method-source');
 if (!/common method in retirement calculators/i.test(text) || !(await src.count()) || !/^https:\/\//.test(await src.first().getAttribute('href')))
   fail("'A common method in retirement calculators' with a source link [data-testid=method-source]", 'missing');
-const gapLine = (await tid(page, 'gap-line').count()) ? await tid(page, 'gap-line').first().innerText() : '';
+const gapLine = (await tid(page, 'gap-line').count()) ? await tid(page, 'gap-line').first().textContent() : ''; // folded, so read without opening
 if ((gapLine.match(/\d+%/g) || []).length < 2) fail('one line [data-testid=gap-line] that explains the gap between plain history and the standard method, with both numbers', `'${gapLine}'`);
 
-// 7. Slow data shows a loading line, then the answer. Missing data shows one plain line.
+// 8. Slow data shows a loading line, then the answer. Missing data shows one plain line.
 const slow = await ctx.newPage();
 await slow.route('**/data/plan_*', async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue(); });
 await slow.goto(BASE, { waitUntil: 'load' });

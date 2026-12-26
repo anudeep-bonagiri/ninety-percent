@@ -19,6 +19,8 @@
 //   mix-40 mix-60 mix-80, length-10 length-15 length-20 length-30, country (<select> of ISO codes)
 //   dot               one per report card dot. data-countries="5" data-interval="none" or "51-92"
 //   method-source     link to an opened source for "A common method in retirement calculators"
+//   ai-line           on the first screen: the AI on trial lost, and what to ask instead. Links to ai-trial
+//   ai-trial          the AI's test. way-std, way-ai, way-base: each method's 90% spending rate and how often it came true
 //   gap-line          one line that explains the gap between plain history and the standard method, with both numbers
 import { createRequire } from 'node:module';
 

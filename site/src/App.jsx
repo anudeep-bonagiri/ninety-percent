@@ -36,6 +36,69 @@ function againstBase(report, method) {
 }
 const pc = (x, d = 0) => (x * 100).toFixed(d) + "%";
 
+// The AI's trial. Three ways to get a 90%, and how often each one's own 90% came true on countries the AI never learned from.
+const WAYS = [
+  { id: "std", name: "Standard method", how: "random draws from this country's past" },
+  { id: "ai", name: "AI correction", how: "learned how far the standard method missed in other countries" },
+  { id: "base", name: "Simple count", how: "what 9 in 10 past retirements, in every country, could pay" },
+];
+function Scale({ value }) {
+  const at = (v) => `${((Math.max(70, v) - 70) / 30) * 100}%`;
+  return <span className="scale" aria-hidden="true"><i className="goal" style={{ left: at(90) }} /><i className="got" style={{ left: at(value) }} /></span>;
+}
+function Trial({ ai, mixKey, horizon, country, place, mlBase }) {
+  const t = ai.test;
+  const cell = ai.now[`${mixKey}_${horizon}`];
+  const rate = { std: cell.by[country]?.std, ai: cell.by[country]?.ai, base: cell.base };
+  const most = Math.max(...Object.values(t.by_length).map((o) => o.stretches));
+  return (
+    <section id="ai" className="trial" data-testid="ai-trial">
+      <h2>The AI went on trial too. It lost to a simple count.</h2>
+      <p>
+        An AI model, a small Bayesian regression, learned how far the standard method had missed, then moved its 90% spending rate to fix it.
+        It was tested once, on {ai.judged_on.length} countries it never learned from, for starts since {ai.from}. The pass mark was written down first.
+      </p>
+      <table>
+        <thead><tr><th>Whose 90%</th><th>For this plan</th><th>How often it came true</th></tr></thead>
+        <tbody>
+          {WAYS.map((d) => (
+            <tr key={d.id} data-testid={`way-${d.id}`}>
+              <td><b>{d.name}</b><span className="how">{d.how}</span></td>
+              <td className="big">{rate[d.id] === undefined ? "none" : `${rate[d.id].toFixed(1)}%`}</td>
+              <td className="big">{`${t.lasted[d.id].toFixed(0)}%`}<Scale value={t.lasted[d.id]} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="note">
+        For this plan: yearly spending that each one gives a 90% chance over {horizon} years, {mixKey}/{100 - mixKey} stocks and bonds, {place}. The line on each scale is 90%. The test holds {most} separate stretches of years at most, so the gaps could still be luck.
+      </p>
+      <p>
+        <b>Why the AI failed.</b> It was too timid. It asked savers to give up more spending than 90% needed, and its average miss was the largest of the three.
+        {mlBase?.total > 0 && ` An earlier model here, which predicted which plans last, beat a plain base rate in ${mlBase.better} of ${mlBase.total} cases and lost in ${mlBase.worse}.`}
+      </p>
+      <p className="cannot" data-testid="instead">
+        <b>What to do instead.</b> When a calculator says 90%, ask what 9 in 10 past retirements, in every country, could pay. Treat it as a count, not a promise:
+        before {ai.from}, in the countries the AI learned from, even that came true only {t.before.base.toFixed(0)}% of the time.
+      </p>
+      <details>
+        <summary>The test by length, and how sure it is</summary>
+        <div className="scroll"><table>
+          <thead><tr><th>Length</th><th>Standard</th><th>AI</th><th>Simple count</th><th>Separate stretches</th></tr></thead>
+          <tbody>{Object.entries(t.by_length).map(([H, o]) => (
+            <tr key={H}><td>{H} years</td><td>{o.std.toFixed(0)}%</td><td>{o.ai.toFixed(0)}%</td><td>{o.base.toFixed(0)}%</td><td>{o.stretches}</td></tr>
+          ))}</tbody>
+        </table></div>
+        <p className="used">
+          The share that lasted at each method's own 90% spending rate, averaged over {Object.keys(t.by_length).length} lengths and 3 mixes. Average miss, where spending too much costs nine times spending too little: standard {t.loss.std}, AI {t.loss.ai}, simple count {t.loss.base}.
+          Every 95% range on the difference between the AI and the other two includes zero.
+          The AI looks at one thing, the dividend yield at the start. It learned from {ai.learned_from.length} countries, never the one it rates. The plan, the pass mark and the full result are in <a href="https://github.com/anudeep-bonagiri/ninety-percent/blob/master/docs/AI_TEST.md" target="_blank" rel="noopener noreferrer">docs/AI_TEST.md</a>.
+        </p>
+      </details>
+    </section>
+  );
+}
+
 // A file that has not answered after this long counts as not loaded, so the page never waits forever.
 const GIVE_UP_MS = 20000;
 
@@ -112,6 +175,7 @@ function verdictLine(verdict, shown, said, sum, horizon) {
 export default function App() {
   const meta = useJson("/data/meta.json");
   const report = useJson("/data/report.json");
+  const trial = useJson("/data/ai.json");
   // Until the slider is touched, spending sits where the standard method reads closest to 90%.
   const [chosen, setChosen] = useState(null);
   const [mix, setMix] = useState(0.6);
@@ -169,7 +233,7 @@ export default function App() {
   if (meta.error || plan.error) {
     return <main><div className="plainmsg"><h1>Ninety Percent</h1><p className="warn">The results files are missing. Run <code>make build</code> in the repo, then reload.</p></div></main>;
   }
-  if (!m) return <main><div className="plainmsg"><h1>Ninety Percent</h1><p>Loading the results…</p></div></main>;
+  if (!m || (!trial.data && !trial.error)) return <main><div className="plainmsg"><h1>Ninety Percent</h1><p>Loading the results…</p></div></main>;
 
   const nCountries = Object.keys(m.countries).length;
   const rep = report.data?.[`${mixKey}_${horizon}`];
@@ -203,7 +267,7 @@ export default function App() {
     <main>
       <section className="hero" data-testid="answer" data-plan={`${mixKey}_${horizon}`} data-country={country}>
         <div className="top">
-          <p className="kicker"><b>Ninety Percent</b> checks the <span className="wide">standard random-draw </span>method behind many retirement calculators against history.</p>
+          <p className="kicker"><b>Ninety Percent</b> <span className="narrow">tests retirement odds.</span><span className="wide">checks the standard random-draw method behind many retirement calculators against history.</span></p>
           <h1 aria-live="polite">
             {!std ? "Loading this plan…" : said === undefined ? "No forecast for this plan in this country." : shown
               ? <>{`It said ${said}%. `}<span className="then">It happened <span data-testid="happened">{`${shown.happened}%.`}</span></span></>
@@ -219,14 +283,20 @@ export default function App() {
           )}
           {std && said !== undefined && (
             <p className="plan" data-testid="plan-line">
-              <span className="narrow">{`${mixKey}/${100 - mixKey} stocks/bonds, ${horizon} years, ${place}. Each mark replays real returns.`}</span>
+              <span className="narrow">{`${mixKey}/${100 - mixKey} stocks/bonds, ${horizon} years, ${place}.`}</span>
               <span className="wide">
-                {`The plan: ${mixKey}/${100 - mixKey} stocks and bonds for ${horizon} years, rated for a ${m.last_year + 1} start in ${place} by the standard random-draw method. `}
+                {`The plan: ${mixKey}/${100 - mixKey} stocks and bonds for ${horizon} years, rated for a ${m.last_year + 1} start in ${place}. `}
                 {starts && `The ${sum.n} past retirement${sum.n === 1 ? "" : "s"} on the tape started ${starts[0]} to ${starts[1]} in ${lands}. `}
-                Each mark is this plan replayed on real returns from one start year. Blue ran out.{" "}
+                Each mark is this plan replayed on real returns. Blue ran out.{" "}
                 Data: Jordà-Schularick-Taylor Macrohistory Database.
               </span>
             </p>
+          )}
+          {trial.data && (
+            <a className="ailine" href="#ai" data-testid="ai-line">
+              <span className="narrow">The AI on trial lost. Ask what past retirements could pay.</span>
+              <span className="wide">{`An AI is on trial here too. It tried to fix this method's 90% and lost to a simple count. So ask what 9 in 10 past retirements, in every country, could pay: ${trial.data.now[`${mixKey}_${horizon}`].base.toFixed(1)}% a year for this plan.`}</span>
+            </a>
           )}
         </div>
         <Scene ref={scene} marks={marks} said={std && said !== undefined ? said : null} verdict={verdict} happened={shown ? shown.happened : null} onDone={setDone} />
@@ -245,40 +315,51 @@ export default function App() {
         </div>
       </section>
 
+      {trial.data && <Trial ai={trial.data} mixKey={mixKey} horizon={horizon} country={country} place={place} mlBase={mlBase} />}
+      {trial.error && <p className="warn">The AI's test results could not load. Reload to try again.</p>}
+
       {std && said !== undefined && shown && (
-        <p className="count">
-          {`Of the ${sum.n} past retirement${sum.n === 1 ? "" : "s"} on the tape, each rated within ${BAND} points of ${said}%, the money lasted in ${sum.hits}. `}
-          {shown.lo !== null && shown.lo !== shown.hi && <>With so few separate stretches, the true share could be <span data-testid="interval">{`${shown.lo}% to ${shown.hi}%.`}</span>{" "}</>}
-          {shown.lo !== null && shown.lo === shown.hi && <>Every country and every era gave the same result, so redrawing them cannot move the range: <span data-testid="interval">{`${shown.lo}% to ${shown.hi}%.`}</span> That is a limit of the method, not certainty.{" "}</>}
-          {sum.hi === 1 && sum.lo !== 1 && <span data-testid="why-100">The top is a real 100%, not a cap: the retirements come from only a few eras, and a redraw can pick only eras where every one lasted. </span>}
-          {"They were rated "}<span data-testid="rated-avg">{`${shown.avg}%`}</span>{" on average. They cover "}
-          <span data-testid="periods-calendar">{`${sum.calendar} separate calendar period${sum.calendar === 1 ? "" : "s"},`}</span>{" "}
-          <span data-testid="periods-country">{`${sum.within} counted within each country.`}</span>
-        </p>
+        <section>
+          <h2>The count on the tape</h2>
+          <p className="count">
+            {`Of the ${sum.n} past retirement${sum.n === 1 ? "" : "s"} on the tape, each rated within ${BAND} points of ${said}%, the money lasted in ${sum.hits}. `}
+            {shown.lo !== null && shown.lo !== shown.hi && <>With so few separate stretches, the true share could be <span data-testid="interval">{`${shown.lo}% to ${shown.hi}%.`}</span>{" "}</>}
+            {shown.lo !== null && shown.lo === shown.hi && <>Every country and every era gave the same result, so redrawing them cannot move the range: <span data-testid="interval">{`${shown.lo}% to ${shown.hi}%.`}</span> That is a limit of the method, not certainty.{" "}</>}
+            {sum.hi === 1 && sum.lo !== 1 && <span data-testid="why-100">The top is a real 100%, not a cap: a redraw can pick only eras where every one lasted. </span>}
+            {"They were rated "}<span data-testid="rated-avg">{`${shown.avg}%`}</span>{" on average. They cover "}
+            <span data-testid="periods-calendar">{`${sum.calendar} separate calendar period${sum.calendar === 1 ? "" : "s"},`}</span>{" "}
+            <span data-testid="periods-country">{`${sum.within} counted within each country.`}</span>
+          </p>
+          {every && (
+            <p className="count" data-testid="every-start">
+              {every.n === sum.n ? `That is every past start the standard method rated within ${BAND} points of ${said}%.` : <>
+                The tape keeps only the starts all six methods could score, which leaves out most early ones.{" "}
+                {`Counting every start the standard method rated within ${BAND} points of ${said}%, the money lasted in ${every.hits} of ${every.n}, ${every.happened}%`}
+                {every.lo === null ? `, from ${every.countries} ${every.countries === 1 ? "country" : "countries"}: too few to say.` : ` (could be ${every.lo}% to ${every.hi}%, ${every.countries} countries, average rating ${every.avg}%). Verdict on that count: ${every.verdict}.`}
+              </>}
+            </p>
+          )}
+        </section>
       )}
-      {every && said !== undefined && (
+      {every && said !== undefined && !shown && (
         <p className="count" data-testid="every-start">
-          {every.n === (sum?.n ?? 0) ? `That is every past start the standard method rated within ${BAND} points of ${said}%.` : <>
-            The tape keeps only the starts all six methods could score, so every method is judged on the same cases. That leaves out most early starts.{" "}
-            {`Counting every start the standard method rated within ${BAND} points of ${said}%, the money lasted in ${every.hits} of ${every.n}, ${every.happened}%`}
-            {every.lo === null ? `, from ${every.countries} ${every.countries === 1 ? "country" : "countries"}: too few to say.` : ` (could be ${every.lo}% to ${every.hi}%, ${every.countries} countries, average rating ${every.avg}%). Verdict on that count: ${every.verdict}.`}
-          </>}
+          {`Counting every start the standard method rated within ${BAND} points of ${said}%, the money lasted in ${every.hits} of ${every.n}, ${every.happened}%`}
+          {every.lo === null ? `, from ${every.countries} ${every.countries === 1 ? "country" : "countries"}: too few to say.` : ` (could be ${every.lo}% to ${every.hi}%, ${every.countries} countries, average rating ${every.avg}%). Verdict on that count: ${every.verdict}.`}
         </p>
       )}
 
       <section className="explain">
         <h2>What the tape shows</h2>
         <p>
-          The standard method draws each simulated year at random from one bell curve fitted to past returns.
-          {" "}A common method in retirement calculators: a study of planning forecasts calls it "the most commonly used approach to forecasting in financial planning" (<a data-testid="method-source" href={METHOD_SOURCE} target="_blank" rel="noopener noreferrer">Kitces.com, Tharp and Fitzpatrick</a>).
-          {" "}This page tests that one method, fitted to each country's own past returns. It tests no commercial calculator.
+          The standard method draws each simulated year at random from one bell curve fitted to a country's past returns.
+          {" "}It is a common method in retirement calculators: one study calls it "the most commonly used approach to forecasting in financial planning" (<a data-testid="method-source" href={METHOD_SOURCE} target="_blank" rel="noopener noreferrer">Kitces.com, Tharp and Fitzpatrick</a>).
+          {" "}No commercial calculator was tested.
         </p>
         <p data-testid="need">
           Why check it: in a 2016 Corporate Insight study, more than ten public calculators gave one saver monthly incomes from $3,772 to $6,013 (<a href={NEED_SOURCE} target="_blank" rel="noopener noreferrer">InvestmentNews</a>).
         </p>
         <p className="cannot">
-          Start with what nobody can know. A {horizon} year retirement takes {horizon} years to check, so {m.last_year - 1870} years of records hold only a few separate calendar periods.
-          Counted within each country there seem to be more, but countries share the same years, the same wars and the same crashes.
+          A {horizon} year retirement takes {horizon} years to check, so {m.last_year - 1870} years of records hold only a few separate ones. Countries share the same years, wars and crashes.
           This page teaches what the percentage means. It is not advice and it cannot say whether any plan will work.
         </p>
         <details>
@@ -325,7 +406,9 @@ export default function App() {
               Each number is for the example plan starting in {m.last_year + 1}, at {lateW.toFixed(2)}% spending. Each method is checked on the same past retirements as the tape.
               {view.base !== undefined && <> For reference, {view.base}% of all finished {horizon} year retirements on record, in every country, paid for this plan.</>}
             </p>
-            {gapLine(view.cards[2].p, view.cards[0].p) && <p className="note" data-testid="gap-line">{gapLine(view.cards[2].p, view.cards[0].p)}</p>}
+            {gapLine(view.cards[2].p, view.cards[0].p) && (
+              <details><summary>Why plain history and the standard method differ</summary><p className="note" data-testid="gap-line">{gapLine(view.cards[2].p, view.cards[0].p)}</p></details>
+            )}
             <div className="cards">
               {view.cards.map((c) => (
                 <article key={c.id} className="card">
