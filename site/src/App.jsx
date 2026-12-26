@@ -12,9 +12,9 @@ const METHODS = [
   { id: "ml", name: "Learned model", how: "Gradient boosting with isotonic recalibration. Trained only on other countries, and only on retirements that had already ended." },
 ];
 const BAND = 5;
-// Opened 2026-12-25. It calls traditional Monte Carlo "the most commonly used approach to forecasting in financial planning".
 // Opened 2026-12-26. InvestmentNews, June 24, 2016, reporting a Corporate Insight study.
 const NEED_SOURCE = "https://investmentnews.com/retirement-planning/retirement-calculators-show-dramatically-different-results/68105";
+// Opened 2026-12-25. It calls traditional Monte Carlo "the most commonly used approach to forecasting in financial planning".
 const METHOD_SOURCE = "https://www.kitces.com/blog/monte-carlo-models-simulation-forecast-error-brier-score-retirement-planning/";
 
 // One line on why plain history and the standard method give different numbers for the same plan.
@@ -197,7 +197,7 @@ export default function App() {
     <main>
       <section className="hero" data-testid="answer" data-plan={`${mixKey}_${horizon}`} data-country={country}>
         <div className="top">
-          <p className="kicker"><b>Ninety Percent</b> checks the standard random-draw method<span className="wide">, the one behind many retirement calculators,</span> against history.</p>
+          <p className="kicker"><b>Ninety Percent</b> checks the <span className="wide">standard random-draw </span>method behind many retirement calculators against history.</p>
           <h1 aria-live="polite">
             {!std ? "Loading this plan…" : said === undefined ? "No forecast for this plan in this country." : shown
               ? <>{`It said ${said}%. `}<span className="then">It happened <span data-testid="happened">{`${shown.happened}%.`}</span></span></>
@@ -212,7 +212,7 @@ export default function App() {
           )}
           {std && said !== undefined && (
             <p className="plan" data-testid="plan-line">
-              <span className="narrow">{`${mixKey}/${100 - mixKey} stocks/bonds, ${horizon} years, ${place}. Each mark replays it on real returns.`}</span>
+              <span className="narrow">{`${mixKey}/${100 - mixKey} stocks/bonds, ${horizon} years, ${place}. Each mark replays real returns.`}</span>
               <span className="wide">
                 {`The plan: ${mixKey}/${100 - mixKey} stocks and bonds for ${horizon} years, rated today for ${place} by the standard random-draw method. `}
                 {starts && `The ${sum.n} past retirement${sum.n === 1 ? "" : "s"} it rated near ${said}% started ${starts[0]} to ${starts[1]} in ${lands}. `}
