@@ -91,6 +91,49 @@ def test_learned_model_never_sees_its_own_country_or_unfinished_plans():
     assert np.all(np.diff(M.predict_learned(m1, f)) <= 1e-12)
 
 
+def fake_tables(change_from=None):
+    """Three made-up countries, 1880 to 1960. With change_from, every return from that year on is replaced."""
+    import pandas as pd
+    rng = np.random.default_rng(6)
+    out = {}
+    for iso in ("AAA", "BBB", "CCC"):
+        years = np.arange(1880, 1961)
+        g = pd.DataFrame({"rs": rng.normal(0.05, 0.18, len(years)), "rb": rng.normal(0.02, 0.08, len(years)),
+                          "eq_dp": 0.04, "ltrate": 4.0, "cpi": 1.02 ** np.arange(len(years)), "ok": True}, index=years)
+        if change_from:
+            g.loc[change_from:, ["rs", "rb"]] = -0.5
+        out[iso] = g
+    return out
+
+
+def no_simulation(iso, g):
+    return iso, {}
+
+
+def no_model(mix, H, held_out, cutoff, win):
+    return (mix, H, held_out, cutoff, None, 0)
+
+
+def test_plain_history_and_base_rate_never_see_the_future(monkeypatch):
+    """Change every return from 1930 on. Plain history and the base rate for starts up to 1930 must not move."""
+    monkeypatch.setattr(build, "simulate_country", no_simulation)  # the two simulations and the learned model
+    monkeypatch.setattr(build, "learned_job", no_model)           # have their own tests above
+    a, b = fake_tables(), fake_tables(change_from=1930)
+    fa, _ = build.build_forecasts(a, build.realised(a))
+    fb, _ = build.build_forecasts(b, build.realised(b))
+    for key in fa:
+        early = [k for k in fa[key] if k[1] <= 1930]
+        assert any("hist" in fa[key][k] for k in early) and any("base" in fa[key][k] for k in early)
+        for k in early:
+            for m in ("hist", "base"):
+                assert (m in fa[key][k]) == (m in fb[key][k])
+                if m in fa[key][k]:
+                    assert np.array_equal(fa[key][k][m], fb[key][k][m])
+        late = [k for k in fa[key] if k[1] >= 1945]
+        assert any(not np.array_equal(fa[key][k]["hist"], fb[key][k]["hist"]) for k in late)
+        assert any(not np.array_equal(fa[key][k]["base"], fb[key][k]["base"]) for k in late)
+
+
 def fake_rows(seed=3):
     rng = np.random.default_rng(seed)
     rows = []
