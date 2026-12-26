@@ -9,7 +9,7 @@ first=$(git log --reverse --format=%cI 2>/dev/null | head -1)
 last=$(git log -1 --format=%cI 2>/dev/null)
 files=$(git ls-files 2>/dev/null | wc -l | tr -d ' ')
 loc=$(git ls-files 2>/dev/null | grep -Ev '(lock|\.json|\.md|\.svg|\.png|\.jpg|\.mp4|\.xlsx)$' | xargs cat 2>/dev/null | wc -l | tr -d ' ')
-py_tests=$(grep -c '^def test_' tests/test_core.py)
+py_tests=$(cat tests/test_*.py | grep -c '^def test_')
 js_tests=$(grep -c '^test(' site/src/stats.test.js)
 results=$(.venv/bin/python scripts/facts.py) || exit 1
 mkdir -p docs

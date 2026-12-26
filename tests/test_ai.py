@@ -1,10 +1,14 @@
 import json
 import os
+import sys
 
 import numpy as np
 import pytest
 
 from ninety import ai, build, core, data, methods as M
+
+sys.path.insert(0, os.path.join(data.ROOT, "scripts"))
+import ai_test  # noqa: E402
 
 
 def test_split_is_fixed_and_no_country_is_on_both_sides():
@@ -60,3 +64,14 @@ def test_it_reads_the_same_simulated_futures_as_the_page_and_none_from_later_yea
     row = next(r for r in json.load(open(os.path.join(build.OUT, "plan_60_30.json")))["rows"] if r["c"] == "GBR" and r["s"] == 1965)
     assert build.pct((f[:, None] >= M.WGRID[None, :]).mean(axis=0)) == row["f"]["mc"]
     assert core.non_overlapping(range(1960, 2012), 10) == 6
+
+
+def test_the_kept_result_follows_the_pass_mark_and_the_page_shows_it():
+    kept = json.load(open(ai_test.OUT))
+    v = ai_test.verdict({int(H): o for H, o in kept["by_length"].items()})
+    assert v["passed"] is kept["summary"]["passed"] is False
+    assert v["marks"] == kept["summary"]["marks"] and list(v["marks"].values()) == [True, False, False]
+    page = json.load(open(os.path.join(build.OUT, "ai.json")))["test"]
+    assert page == json.loads(json.dumps(build.ai_scores()))
+    # a limit that was too high costs nine times one that was too low by the same step
+    assert ai_test.loss(0.05, 0.04) == pytest.approx(9 * ai_test.loss(0.04, 0.05))

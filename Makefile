@@ -5,9 +5,10 @@ PY = .venv/bin/python
 
 all: venv build test
 
-# install, rebuild one plan shape from the raw file, compare it with the committed numbers, run the tests
+# install, rebuild one plan shape from the raw file, compare it with the committed numbers, score the AI's test again, run the tests
 quick: need-node venv
 	$(PY) scripts/quick.py
+	$(PY) scripts/ai_test.py --check
 	$(MAKE) test
 
 venv: .venv/ok

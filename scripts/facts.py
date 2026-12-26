@@ -262,6 +262,8 @@ def facts():
     now = meta["countries"][PLACE]["now"]
     out["learned_today"] = {"trained_on": now[f"ml_train_{MIX / 100}_{H}"], "other_countries": used - 1,
                             "start": meta["last_year"] + 1, "ended_by": ended_by(df, 1960)}
+    with open(os.path.join(ROOT, "docs", "ai_test.json")) as fh:
+        out["ai_test"] = json.load(fh)
     out["sentences"] = sentences(out)
     h["sentence"] = out["sentences"][1]
     return out
@@ -344,6 +346,15 @@ def sentences(f):
     s.append(f"For the United States forecast for {lt['start']} on the {MIX}/{100 - MIX}, {H} year plan, the learned model trained on {lt['trained_on']} finished "
              f"retirements from the other {lt['other_countries']} countries. Of the {e['n']} {H} year retirements in the raw file that had ended by "
              f"{e['year']}, {e['through_war']} ran through a world war, {e['through_both']} of them through both.")
+    a = f["ai_test"]
+    v, by, was = a["summary"], a["by_length"], a["before_1960"]
+    s.append(f"The AI's test, run once with the pass mark written first: {len(a['judged_on'])} countries it never learned from, starts from {a['starts_from']}, "
+             f"3 mixes and 4 lengths. At each method's own 90% spending rate, the money lasted {v['ai_lasted']:.0f}% of the time for the AI, {v['std_lasted']:.0f}% for the "
+             f"standard method and {v['base_lasted']:.0f}% for the pooled base rate. Average loss, lower is better: AI {v['ai_loss']:.3f}, standard method {v['std_loss']:.3f}, "
+             f"pooled base rate {v['base_loss']:.3f}. The AI {'passed' if v['passed'] else 'failed'}: it met {sum(v['marks'].values())} of its {len(v['marks'])} marks.")
+    s.append("The same shares by length (standard method, AI, pooled base rate): "
+             + "; ".join(f"{H} years {o['std']['lasted']:.0f}%, {o['ai']['lasted']:.0f}%, {o['base']['lasted']:.0f}%, from {o['separate_stretches']} separate stretches" for H, o in by.items())
+             + f". Before {a['starts_from']}, on the {len(a['learned_from'])} countries the AI was chosen on, the three came true {was['std_lasted']:.0f}%, {was['ai_lasted']:.0f}% and {was['base_lasted']:.0f}% of the time.")
     return s
 
 
