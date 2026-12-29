@@ -183,8 +183,8 @@ export default function App() {
   const meta = useJson("/data/meta.json");
   const report = useJson("/data/report.json");
   const trial = useJson("/data/ai.json");
-  // With no spending chosen, it sits where the standard method reads closest to 90%.
-  const [chosen, setChosen] = useState(LONG ? null : OPEN.spend);
+  // Both openings hold the same spending, so changing only the length compares like with like.
+  const [chosen, setChosen] = useState(OPEN.spend);
   const [mix, setMix] = useState(0.6);
   const [horizon, setHorizon] = useState(LONG ? 30 : OPEN.years);
   const [country, setCountry] = useState("USA");
