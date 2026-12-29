@@ -172,14 +172,21 @@ function verdictLine(verdict, shown, said, sum, horizon) {
   return `Cannot tell: the range includes their average rating, ${shown.avg}%.`;
 }
 
+// The page opens on the plan the write-up leads with, because 15 years is short enough for history to give a verdict.
+// ?years=30 opens on the longer plan, where it cannot.
+// WAR is counted by scripts/facts.py and is true for the opening plan only.
+const WAR = 73;
+const OPEN = { mix: 60, years: 15, spend: 4.5, country: "USA" };
+const LONG = new URLSearchParams(typeof location === "undefined" ? "" : location.search).get("years") === "30";
+
 export default function App() {
   const meta = useJson("/data/meta.json");
   const report = useJson("/data/report.json");
   const trial = useJson("/data/ai.json");
-  // Until the slider is touched, spending sits where the standard method reads closest to 90%.
-  const [chosen, setChosen] = useState(null);
+  // With no spending chosen, it sits where the standard method reads closest to 90%.
+  const [chosen, setChosen] = useState(LONG ? null : OPEN.spend);
   const [mix, setMix] = useState(0.6);
-  const [horizon, setHorizon] = useState(30);
+  const [horizon, setHorizon] = useState(LONG ? 30 : OPEN.years);
   const [country, setCountry] = useState("USA");
   const scene = useRef(null);
   const [done, setDone] = useState(false);
@@ -247,8 +254,9 @@ export default function App() {
   // The main button always goes to the spending level where the standard method reads closest to 90%.
   const w90 = today?.f.mc ? m.wgrid[closestTo(today.f.mc, 90)] : null;
   const said = std?.p;
+  const opening = mixKey === OPEN.mix && horizon === OPEN.years && w === OPEN.spend && country === OPEN.country;
   const pullTape = () => {
-    if (w90 !== null) setChosen(w90);
+    if (w90 !== null && !opening) setChosen(w90);
     scene.current?.pull();
   };
   // Once the tape is out, the main button offers the next thing to try: the same plan and spending, for 15 years.
@@ -256,6 +264,9 @@ export default function App() {
   const NEXT_LABEL = "Same plan, 15 years";
   const offerNext = done && w === w90 && horizon !== NEXT && m.horizons.includes(NEXT);
   const samePlanShorter = () => { setChosen(w); setHorizon(NEXT); };
+  // From the opening plan the next thing to try is the same plan for 30 years, where history runs too short to tell.
+  const offerLong = done && opening && m.horizons.includes(30);
+  const samePlanLonger = () => { setChosen(w); setHorizon(30); };
   // Some plans never read 90% at any spending rate on the slider. Say so instead of leaving a 98% unexplained.
   const never90 = w90 !== null && w === w90 && said !== undefined && Math.abs(said - 90) > BAND;
   const mlBase = report.data ? againstBase(report.data, "ml") : null;
@@ -290,6 +301,7 @@ export default function App() {
                 Each mark is this plan replayed on real returns. Blue ran out.{" "}
                 Data: Jordà-Schularick-Taylor Macrohistory Database.
               </span>
+              {opening && shown && <span data-testid="opening-note">{` ${WAR} of the ${sum.n - sum.hits} that ran out went through a world war. Over 30 years this data cannot tell.`}</span>}
             </p>
           )}
           {trial.data && (
@@ -308,8 +320,8 @@ export default function App() {
             <span className="ends" aria-hidden="true"><i>{`${m.wgrid[0]}%`}</i><i>{`${m.wgrid[m.wgrid.length - 1]}%`}</i></span>
             <span id="spend-note" className="sr">Moving this changes the rating in the machine's window and the marks on the tape.</span>
           </label>
-          <button className="main" data-testid="main-button" onClick={offerNext ? samePlanShorter : pullTape} disabled={!today?.f.mc}>
-            {w90 !== null && w !== w90 ? "Back to about 90%" : offerNext ? NEXT_LABEL : done ? "Print it again" : marks.length ? `Print all ${marks.length}` : "Print the tape"}
+          <button className="main" data-testid="main-button" onClick={offerLong ? samePlanLonger : offerNext ? samePlanShorter : pullTape} disabled={!today?.f.mc}>
+            {offerLong ? "Same plan, 30 years" : w90 !== null && w !== w90 && !opening ? "Back to about 90%" : offerNext ? NEXT_LABEL : done ? "Print it again" : marks.length ? `Print all ${marks.length}` : "Print the tape"}
           </button>
           <a className="planlink" href="#plan">Change the plan</a>
         </div>
